@@ -4,8 +4,14 @@
 # Copyright (c) 2026 Ben O'Neill <ben@oneill.sh>. All rights reserved.
 # Use of this source is goverend by the MIT license that can be found in the LICENSE file.
 
+#####################
 ### CONFIGURATION ###
+#####################
+
 task_dir="$HOME/.local/share/tasks"
+active_dir="$task_dir/active"
+archive_dir="$task_dir/archive"
+tasks_json="$task_dir/tasks.json"
 if [[ ! -d "$task_dir" ]]; then
     mkdir -p "$task_dir"
 fi
@@ -17,11 +23,38 @@ title_formatted=""
 taskpath=""
 taskstatuspath=""
 
+###############
 ### HELPERS ###
+###############
+
+add_to_db() {
+    # Add a task to the tasks.json database
+    local title="$1"
+    local status="$2"
+    local created_at="$3"
+    local updated_at="$4"
+    local tags="$5"
+    local supertasks="$6"
+    local subtasks="$7"
+
+    jq -n --arg title "$title" --arg status "$status" --arg created_at "$created_at" --arg updated_at "$updated_at" --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '{
+        title: $title,
+        status: $status,
+        created_at: $created_at,
+        updated_at: $updated_at,
+        tags: ($tags | split(",") | map(select(length > 0))),
+        supertasks: ($supertasks | split(",") | map(select(length > 0))),
+        subtasks: ($subtasks | split(",") | map(select(length > 0)))
+    }' | jq -s '.[0] + .[1]' - "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
+}
+
 date_iso8601() {
+    # Return the current date in ISO 8601 format (UTC)
     date -u +"%Y-%m-%dT%H:%M:%SZ"
 }
+
 get_paths() {
+    # get paths and formatted title for a given task title
     title_formatted="${title// /_}"
     if [[ $title == [a-m]* ]]; then
         taskpath="$task_dir/tasks/a-m/$title_formatted.md"
@@ -40,7 +73,9 @@ grep_line_unordered() {
     local line="$1"
 }
 
+################
 ### COMMANDS ###
+################
 
 task_init() {
     git init "$task_dir"
@@ -65,7 +100,19 @@ task_add() {
     echo "# $title\n\n" > "$taskpath"
     echo "$title\nopen\n$time\n$time\n$tags\n$supertasks\n$subtasks"
 
+    add_to_db "$title" "open" "$time" "$time" "$tags" "$supertasks" "$subtasks"
+
     $EDITOR $taskpath
+}
+
+task_refresh() {
+    if [[ ! -f "$tasks_json" ]]; then
+        echo "[]" > "$task_dir/tasks.json"
+    fi
+
+    for task_file in "$task_dir"/active/*/*.md; do
+        add_to_db "$(basename "$task_file" .md | sed 's/_/ /')" "open" "$(date_iso8601)" "$(date_iso8601)" "" "" ""
+    done
 }
 
 task_edit() {
@@ -84,8 +131,12 @@ task_find() {
     local supertasks="$2"
     local subtasks="$3"
 
-    # grep supertags, subtags first since more specific
-
+    jq -r --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '
+        .[] | select(
+            (if $tags != "" then (.tags | index($tags)) else true end) and
+            (if $supertasks != "" then (.supertasks | index($supertasks)) else true end) and
+            (if $subtasks != "" then (.subtasks | index($subtasks)) else true end)
+        ) | .title' "$task_dir/tasks.json"
 }
 
 task_git() {
