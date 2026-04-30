@@ -3,20 +3,7 @@
 task is a simple git-based task manager that allows you to manage tasks using git.
 It is inspired by [pass](https://www.passwordstore.org/).
 
-## Design Principles
-
-- **Simplicity**: task should be simple to use and understand, with a minimal
-  set of commands and options.
-- **Git Integration**: task should leverage git for version control, allowing
-  you to track changes to tasks over time, collaborate with others, and easily
-  manage tasks across multiple devices.
-- **Flexibility**: task should be flexible enough to accommodate different
-  workflows and use cases, allowing you to organize tasks in a way that makes
-  sense for you.
-- **Performance**: task should be fast and responsive, even with a large number
-  of tasks.
-- **Extensibility**: task should be designed in a way that allows for future
-  extensions and improvements without breaking existing functionality.
+## Features
 
 ## Installation
 
@@ -68,6 +55,10 @@ Supertasks: bigtask1,bigtask2
 Subtasks: smalltask1,smalltask2
 ```
 
+Task statuses can be any string, but setting a task's status to
+"closed" will archive it, and it will no longer be visible using
+any command other than `task lsold`.
+
 A JSON index of tasks and tasks based on tags is generated locally on checkout
 and gitignored to avoid potential merge conflicts. This allows for quick lookups
 for large collections of tasks, and necessitates the use of `jq`.
@@ -85,11 +76,11 @@ for large collections of tasks, and necessitates the use of `jq`.
 - `task git <git-args>`: Run a git command within the task repository.
 - `task grep "search term"`: Search for tasks with description containing the
   term.
-- `task ls <ls-args>`: List all active tasks.
-- `task lsold <ls-args>`: List all archived tasks.
+- `task ls`: List all active tasks.
+- `task lsold`: List all archived tasks.
 - `task lstag <tag>`: List all active tasks with the specified tag.
 - `task lstags`: List all tags and the active tasks associated with them.
-- `task rm <rm-args> "Task Title"`: Delete a task.
+- `task rm "Task Title"`: Delete a task.
 - `task show "Task Title"`: Show the details of a task, including its description,
   status, tags, supertasks, and subtasks.
 - `task sync`: Automatically run post-checkout. Update JSON database files.
