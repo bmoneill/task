@@ -24,19 +24,18 @@ Clone the repo, run `build.sh` (which copies the `post-checkout.sh` hook into
 `task.sh`), then somehow add `task.sh` to your PATH:
 
 ```shell
-git clone
+git clone https://github.com/bmoneill/task
 cd task
-./build.sh
-ln -s $(pwd)/task.sh /usr/local/bin/task
+sudo ln -s $(pwd)/task.sh /usr/local/bin/task
 ```
 
 ## Dependecies
 
 - A Unix-like environment (Linux, macOS, WSL)
-- git
-- bash
 - A text editor
-- jq
+- [git](https://git-scm.com/)
+- [bash](https://www.gnu.org/software/bash/)
+- [jq](https://jqlang.org/)
 
 ## Structure
 
@@ -51,8 +50,8 @@ active/ # Directory for active tasks
     other-task.md
     other-task.status
 archived/ # Closed/completed tasks
-.tasks.json
-.tags.json
+.tasks.json # gitignored task index
+.tags.json # gitignored index based on tags
 ```
 
 ## Tasks
@@ -62,14 +61,18 @@ task description and a `.status` file. The `.status` file contains metadata abou
 the task:
 
 ```toml
-My Task # title
-open # status
-2020-01-01T12:00:00Z # created at (ISO 8601 format)
-2020-01-01T12:00:00Z # updated at (ISO 8601 format)
-tag1,tag2 # comma-separated list of tags
-bigtask1,bigtask2 # comma-separated list of supertasks
-smalltask1,smalltask2 # comma-separated list of subtasks
+Title: My Task
+Status: open
+Created At: 2020-01-01T12:00:00Z
+Updated At: 2020-01-01T12:00:00Z
+Tags: tag1,tag2
+Supertasks: bigtask1,bigtask2
+Subtasks: smalltask1,smalltask2
 ```
+
+A JSON index of tasks and tasks based on tags is generated locally on checkout
+and gitignored to avoid potential merge conflicts. This allows for quick lookups
+for large collections of tasks, and necessitates the use of `jq`.
 
 ## Commands
 
@@ -79,7 +82,8 @@ smalltask1,smalltask2 # comma-separated list of subtasks
   Add a new task with the specified title, tags, supertasks, and subtasks, and
   opens the description in the default editor.
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
-- `task find --tags <tags> --supertasks [tasks] --subtasks [tasks]`: Search for tasks with titles, tags, supertasks, and subtasks matching the term.
+- `task find --tags <tags> --supertasks [tasks] --subtasks [tasks]`: Search for
+  tasks with titles, tags, supertasks, and subtasks matching the term.
 - `task git <git-args>`: Run a git command within the task repository.
 - `task grep "search term"`: Search for tasks with description containing the
   term.
