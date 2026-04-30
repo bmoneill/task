@@ -1,6 +1,7 @@
 # task: A simple Git-based task manager
 
 task is a simple git-based task manager that allows you to manage tasks using git.
+It is inspired by [pass](https://www.passwordstore.org/).
 
 ## Design Principles
 
@@ -80,7 +81,7 @@ smalltask1,smalltask2 # comma-separated list of subtasks
   Add a new task with the specified title, tags, supertasks, and subtasks, and
   opens the description in the default editor.
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
-- `task find term`: Search for tasks with titles matching the term.
+- `task find --tags <tags> --supertasks [tasks] --subtasks [tasks]`: Search for tasks with titles, tags, supertasks, and subtasks matching the term.
 - `task git <git-args>`: Run a git command within the task repository.
 - `task grep "search term"`: Search for tasks with description containing the
   term.
