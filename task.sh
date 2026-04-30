@@ -209,6 +209,10 @@ task_show() {
     cat "$taskpath"
 }
 
+task_sync() {
+    # TODO
+}
+
 task_update_title() {
     local old_title="$1"
     local new_title="$2"
@@ -248,17 +252,19 @@ task_update_status() {
 }
 
 task_update_tags() {
-
+    # TODO
 }
 
 task_update_supertasks() {
-
+    # TODO
 }
 
 task_update_subtasks() {
-
+    # TODO
 }
 
 ##################
 ### MAIN LOGIC ###
 ##################
+
+# TODO

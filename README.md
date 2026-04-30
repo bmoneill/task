@@ -90,6 +90,7 @@ smalltask1,smalltask2 # comma-separated list of subtasks
 - `task rm <rm-args> "Task Title"`: Delete a task.
 - `task show "Task Title"`: Show the details of a task, including its description,
   status, tags, supertasks, and subtasks.
+- `task sync`: Automatically run post-checkout. Update JSON database files.
 - `task update "Task Title" --title "New Title"`: Update the title of a task.
 - `task update "Task Title" --status open|in-progress|closed`: Update the status
   of a task.
