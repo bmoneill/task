@@ -51,10 +51,8 @@ active/ # Directory for active tasks
     other-task.md
     other-task.status
 archived/ # Closed/completed tasks
-.taskindex # Index file for quick lookup of tasks
-.tags.cache # Cache file for tags
-.deps.cache # Cache file for task dependencies
-.task_index_lock # Lock file for task index
+.tasks.json
+.tags.json
 ```
 
 ## Tasks

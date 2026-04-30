@@ -12,6 +12,8 @@ task_dir="$HOME/.local/share/tasks"
 active_dir="$task_dir/active"
 archive_dir="$task_dir/archive"
 tasks_json="$task_dir/tasks.json"
+tags_json="$task_dir/tags.json"
+
 if [[ ! -d "$task_dir" ]]; then
     mkdir -p "$task_dir"
 fi
@@ -48,6 +50,13 @@ add_to_db() {
     }' | jq -s '.[0] + .[1]' - "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
 }
 
+commit() {
+    # Commit changes to the git repository with a message
+    local message="$1"
+    (cd "$task_dir" && git add . && git commit -m "$message")
+}
+
+
 date_iso8601() {
     # Return the current date in ISO 8601 format (UTC)
     date -u +"%Y-%m-%dT%H:%M:%SZ"
@@ -71,6 +80,18 @@ grep_line_unordered() {
     # same items but in any order
 
     local line="$1"
+}
+
+list_titles() {
+    find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+}
+
+relationship_add() {
+    # Add a supertask/subtask relationship between two tasks
+}
+
+relationship_remove() {
+    # Remove a supertask/subtask relationship between two tasks
 }
 
 ################
@@ -140,9 +161,104 @@ task_find() {
 }
 
 task_git() {
-
+    cd "$task_dir" && git "$@"
 }
 
 task_ls() {
+    jq -r '.[].title' "$tasks_json"
+}
+
+task_lsold() {
+    cd "$archive_dir" && find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+}
+
+task_lstag() {
+    local tag="$1"
+    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$task_dir/tasks.json"
+}
+
+task_lstags() {
+    jq -r '.[].name' "$tags_json"
+}
+
+task_rm() {
+    local title="$1"
+    get_paths
+    if [[ ! -f "$taskpath" ]]; then
+        echo "Task '$title' does not exist."
+        exit 1
+    fi
+
+    rm "$taskpath"
+    rm "$taskstatuspath"
+
+    jq --arg title "$title" 'del(.[] | select(.title == $title))' "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
+
+    commit "Remove task '$title'"
+}
+
+task_show() {
+    local title="$1"
+    get_paths
+    if [[ ! -f "$taskpath" ]]; then
+        echo "Task '$title' does not exist."
+        exit 1
+    fi
+
+    cat "$taskstatuspath"
+    cat "$taskpath"
+}
+
+task_update_title() {
+    local old_title="$1"
+    local new_title="$2"
+    get_paths
+    if [[ ! -f "$taskpath" ]]; then
+        echo "Task '$old_title' does not exist."
+        exit 1
+    fi
+
+    mv "$taskpath" "${taskpath%/*}/$(echo "$new_title" | sed 's/ /_/g').md"
+    mv "$taskstatuspath" "${taskstatuspath%/*}/$(echo "$new_title" | sed 's/ /_/g').status"
+
+    jq --arg old_title "$old_title" --arg new_title "$new_title" '(.[] | select(.title == $old_title) | .title) = $new_title' "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
+
+    commit "Update task title from '$old_title' to '$new_title'"
+}
+
+task_update_status() {
+    local title="$1"
+    local new_status="$2"
+    get_paths
+    if [[ ! -f "$taskpath" ]]; then
+        echo "Task '$title' does not exist."
+        exit 1
+    fi
+
+    if [[ "$new_status" = "closed" ]]; then
+        mv "$taskpath" "${archive_dir}/${taskpath#$active_dir/}"
+        mv "$taskstatuspath" "${archive_dir}/${taskstatuspath#$active_dir/}"
+        jq --arg title "$title" 'del(.[] | select(.title == $title))' "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
+        commit "Close and archive task '$title'"
+    else
+        echo "$title\n$new_status\n$(date_iso8601)\n$(date_iso8601)" > "$taskstatuspath"
+        jq --arg title "$title" --arg new_status "$new_status" '(.[] | select(.title == $title) | .status) = $new_status' "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
+        commit "Update task '$title' status to '$new_status'"
+    fi
+}
+
+task_update_tags() {
 
 }
+
+task_update_supertasks() {
+
+}
+
+task_update_subtasks() {
+
+}
+
+##################
+### MAIN LOGIC ###
+##################
