@@ -20,16 +20,14 @@ It is inspired by [pass](https://www.passwordstore.org/).
 
 ## Installation
 
-Clone the repo, run `build.sh` (which copies the `post-checkout.sh` hook into
-`task.sh`), then somehow add `task.sh` to your PATH:
+Clone the repo and somehow add `task.sh` to your PATH:
 
 ```shell
 git clone https://github.com/bmoneill/task
-cd task
-sudo ln -s $(pwd)/task.sh /usr/local/bin/task
+cd task && sudo ln -s $(pwd)/task.sh /usr/local/bin/task
 ```
 
-## Dependecies
+## Dependencies
 
 - A Unix-like environment (Linux, macOS, WSL)
 - A text editor
@@ -60,7 +58,7 @@ Individual tasks are represented by two files: a `.md` file that contains the
 task description and a `.status` file. The `.status` file contains metadata about
 the task:
 
-```toml
+```yaml
 Title: My Task
 Status: open
 Created At: 2020-01-01T12:00:00Z
