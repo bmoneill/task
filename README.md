@@ -3,8 +3,6 @@
 task is a simple git-based task manager that allows you to manage tasks using git.
 It is inspired by [pass](https://www.passwordstore.org/).
 
-## Features
-
 ## Installation
 
 Clone the repo and somehow add `task.sh` to your PATH:
@@ -87,8 +85,13 @@ for large collections of tasks, and necessitates the use of `jq`.
 - `task update "Task Title" --title "New Title"`: Update the title of a task.
 - `task update "Task Title" --status open|in-progress|closed`: Update the status
   of a task.
-- `task update "Task Title" --tags tag1,tag2`: Update the tags of a task.
-- `task update "Task Title" --supertasks bigtask1,bigtask2`: Update the supertasks
-  of a task.
-- `task update "Task Title" --subtasks smalltask1,smalltask2`: Update the
-  subtasks of a task.
+- `task update "Task Title" --tags --add tag1,tag2`: Add tags to a task.
+- `task update "Task Title" --tags --remove tag1,tag2`: Remove tags from a task.
+- `task update "Task Title" --supertasks --add bigtask1,bigtask2`: Add
+  supertasks to a task.
+- `task update "Task Title" --supertasks --remove bigtask1,bigtask2`: Remove
+  supertasks from a task.
+- `task update "Task Title" --subtasks --add smalltask1,smalltask2`: Add
+  subtasks to a task.
+- `task update "Task Title" --subtasks --remove smalltask1,smalltask2`: Remove
+  subtasks from a task.

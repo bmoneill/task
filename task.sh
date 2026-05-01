@@ -100,7 +100,9 @@ relationship_remove() {
 
 task_init() {
     git init "$task_dir"
-    cp "$HOME/.local/share/tasks/template.json" "$task_dir/tasks.json"
+    echo "tasks.json" > "$task_dir/.gitignore"
+    echo "#!/bin/bash\n\ntask sync" > "$task_dir/.git/hooks/post-checkout"
+    chmod +x "$task_dir/.git/hooks/post-checkout"
     echo "Initialized task repository at $task_dir"
 }
 
@@ -124,6 +126,7 @@ task_add() {
     add_to_db "$title" "open" "$time" "$time" "$tags" "$supertasks" "$subtasks"
 
     $EDITOR $taskpath
+    commit "Add task '$title'"
 }
 
 task_refresh() {
@@ -145,6 +148,7 @@ task_edit() {
     fi
 
     $EDITOR $taskpath
+    commit "Edit task '$title'"
 }
 
 task_find() {
@@ -252,7 +256,8 @@ task_update_status() {
 }
 
 task_update_tags() {
-    # TODO
+    local tags="$1"
+    local title="$2"
 }
 
 task_update_supertasks() {
