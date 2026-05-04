@@ -255,16 +255,52 @@ task_update_status() {
     fi
 }
 
-task_update_tags() {
+task_update_tags_add() {
     local tags="$1"
     local title="$2"
+
+    sed -n '5p;s/.*: //' "$taskstatuspath" | tr -d '\n' > "$task_dir/current_tags.tmp"
+    for tag in $(echo "$tags" | tr ',' '\n'); do
+        if ! grep -q "^$tag$" "$task_dir/current_tags.tmp"; then
+            if [[ -s "$task_dir/current_tags.tmp" ]]; then
+                echo -n "," >> "$task_dir/current_tags.tmp"
+            fi
+            echo "$tag" >> "$task_dir/current_tags.tmp"
+        fi
+    done
+
+    sed -i "5s/.*/Tags: $(cat "$task_dir/current_tags.tmp")/" "$taskstatuspath"
+
+    jq --arg title "$title" --arg tags "$tags" '(.[] | select(.title == $title) | .tags) += ($tags | split(",") | map(select(length > 0)))' "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
+    commit "Add tags '$tags' to task '$title'"
 }
 
-task_update_supertasks() {
+task_update_tags_remove() {
+    local tags="$1"
+    local title="$2"
+
+    sed -n '5p;s/.*: //' "$taskstatuspath" | tr -d '\n' > "$task_dir/current_tags.tmp"
+    for tag in $(echo "$tags" | tr ',' '\n'); do
+        sed -i "s/$tag//g" "$task_dir/current_tags.tmp"
+    done
+
+    sed -i 's/,,/,/g;s/^,//;s/,$//' "$task_dir/current_tags.tmp"
+    sed -i "5s/.*/Tags: $(cat "$task_dir/current_tags.tmp")/" "$taskstatuspath"
+}
+
+task_update_supertasks_add() {
     # TODO
 }
 
-task_update_subtasks() {
+task_update_supertasks_remove() {
+    # TODO
+}
+
+task_update_subtasks_add() {
+    # TODO
+}
+
+task_update_subtasks_remove() {
     # TODO
 }
 
