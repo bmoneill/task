@@ -12,8 +12,8 @@
 TASK_DIR="$HOME/.local/share/tasks"
 ACTIVE_DIR="$TASK_DIR/active"
 ARCHIVE_DIR="$TASK_DIR/archive"
-TASKS_JSON="$TASK_DIR/tasks.json"
-TAGS_JSON="$TASK_DIR/tags.json"
+TASKS_JSON="$TASK_DIR/.tasks.json"
+TAGS_JSON="$TASK_DIR/.tags.json"
 
 # "Closed" status name: When a task's status matches this string, it will be moved to the archive
 # directory and removed from the active tasks list.
@@ -239,26 +239,47 @@ update_field() {
         mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
 }
 
-relationship_add() {
-    # Add a supertask/subtask relationship between two tasks
-    # TODO implement
-}
-
-relationship_remove() {
-    # Remove a supertask/subtask relationship between two tasks
-    # TODO implement
-}
-
 ################
 ### COMMANDS ###
 ################
 
 task_init() {
     git init "$TASK_DIR"
-    echo "tasks.json" > "$TASK_DIR/.gitignore"
-    echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-    chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-    echo "Initialized task repository at $TASK_DIR"
+
+    # Make sure the necessary directories and files exist
+    if [[ ! -d "$ACTIVE_DIR/a-m" ]]; then
+        mkdir -p "$ACTIVE_DIR/a-m"
+    fi
+    if [[ ! -d "$ACTIVE_DIR/n-z" ]]; then
+        mkdir -p "$ACTIVE_DIR/n-z"
+    fi
+    if [[ ! -d "$ARCHIVE_DIR/" ]]; then
+        mkdir -p "$ARCHIVE_DIR"
+    fi
+
+    if [[ ! -f "$TASKS_JSON" ]]; then
+        echo "[]" > "$TASKS_JSON"
+    fi
+    if [[ ! -f "$TAGS_JSON" ]]; then
+        echo "[]" > "$TAGS_JSON"
+    fi
+
+    if [[ ! -f "$TASK_DIR/.gitignore" ]]; then
+        echo "$(basename $TASKS_JSON)\n$(basename $TAGS_JSON)" > "$TASK_DIR/.gitignore"
+    fi
+
+    if [[ ! -d "$TASK_DIR/.git" ]]; then
+        (cd "$TASK_DIR" && git init)
+        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
+        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
+        commit "Initialize repository"
+        echo "Initialized task repository at $TASK_DIR"
+    else
+        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
+        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
+        echo "Task repository already initialized at $TASK_DIR"
+    fi
+
 }
 
 task_add() {
