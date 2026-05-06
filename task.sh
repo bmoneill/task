@@ -37,6 +37,9 @@ fi
 
 ### Other settings ###
 
+# Default status for new tasks.
+DEFAULT_STATUS="open"
+
 # "Closed" status name: When a task's status matches this string, it will be moved to the archive
 # directory and removed from the active tasks list.
 CLOSED_STATUS="closed"
@@ -89,6 +92,10 @@ add_to_db() {
         return 1
     fi
 
+    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
+        echo "[]" > "$TASK_TASKS_JSON"
+    fi
+
     jq -n --arg title "$title" --arg status "$status" --arg created_at "$created_at" --arg updated_at "$updated_at" --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '{
         title: $title,
         status: $status,
@@ -125,7 +132,7 @@ csv_add() {
 
     local temp_file="$TASK_DIR/current_csv.tmp"
 
-    sed -n "${line_number}p" "$taskstatuspath" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
 
     for item in $(echo "$items_to_add" | tr ',' '\n'); do
         item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
@@ -139,7 +146,9 @@ csv_add() {
         fi
     done
 
-    sed -i "${line_number}s/.*/$(echo "$field_name"): $(cat "$temp_file")/" "$taskstatuspath"
+    # Use a different delimiter (|) and escape special characters in the replacement
+    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
+    sed -i "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
     rm "$temp_file"
 }
 
@@ -157,19 +166,20 @@ csv_remove() {
     local temp_file="$TASK_DIR/current_csv.tmp"
 
     # Extract current value from the specified line, remove the field prefix
-    sed -n "${line_number}p" "$taskstatuspath" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
 
     # Remove items from the list
     for item in $(echo "$items_to_remove" | tr ',' '\n'); do
         item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-        sed -i "s/${item}//g" "$temp_file"
+        sed -i "s|${item}||g" "$temp_file"
     done
 
     # Clean up multiple commas and leading/trailing commas
     sed -i 's/,,/,/g;s/^,//;s/,$//' "$temp_file"
 
-    # Update the line in the status file
-    sed -i "${line_number}s/.*/$(echo "$field_name"): $(cat "$temp_file")/" "$taskstatuspath"
+    # Use a different delimiter (|) and escape special characters in the replacement
+    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
+    sed -i "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
 
     rm "$temp_file"
 }
@@ -190,21 +200,12 @@ get_paths() {
     # get paths and formatted title for a given task title
     TITLE_FORMATTED="${title// /_}"
     if [[ $title == [a-m]* ]]; then
-        TASKPATH="$TASK_DIR/tasks/a-m/$title_formatted.md"
-        TASKSTATUSPATH="$TASK_DIR/tasks/a-m/$title_formatted.status"
+        TASKPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.md"
+        TASKSTATUSPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.status"
     else
-        TASKPATH="$TASK_DIR/tasks/n-z/$title_formatted.md"
-        TASKSTATUSPATH="$TASK_DIR/tasks/n-z/$title_formatted.status"
+        TASKPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.md"
+        TASKSTATUSPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.status"
     fi
-}
-
-grep_line_unordered() {
-    # grep from a specific line in task status files, matching
-    # a comma separated list, where the line contains the
-    # same items but in any order
-
-    local line="$1"
-    # TODO Implement
 }
 
 list_titles() {
@@ -236,9 +237,10 @@ task_getopts() {
 touch_status() {
     # Update the "Updated At" timestamp in the task's status file to the current time
     local title="$1"
-    get_paths
+    get_paths "$title"
     if [[ -f "$TASKSTATUSPATH" ]]; then
-        sed -i "4s/.*/Updated At: $(date_iso8601)/" "$TASKSTATUSPATH"
+        local timestamp=$(date_iso8601 | sed 's/[&/\\]/\\&/g')
+        sed -i "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
     else
         echo "Status file for task '$title' does not exist."
         exit 1
@@ -337,15 +339,22 @@ task_add() {
     local subtasks="$4"
     local time="$(date_iso8601)"
 
-    get_paths
+    get_paths "$title"
 
     if [[ -f "$TASKPATH" ]]; then
         perror "Task '$title' already exists. Use 'task edit \"$title\"' to modify it."
         exit 1
     fi
 
-    echo "# $title\n\n" > "$TASKPATH"
-    echo "$title\nopen\n$time\n$time\n$tags\n$supertasks\n$subtasks"
+    echo "# $title" > "$TASKPATH"
+    echo "Title: $title
+Status: $DEFAULT_STATUS
+Created At: $time
+Updated At: $time
+Tags: $tags
+Supertasks: $supertasks
+Subtasks: $subtasks" > "$TASKSTATUSPATH"
+
 
     add_to_db "$title" "open" "$time" "$time" "$tags" "$supertasks" "$subtasks"
 
@@ -365,13 +374,13 @@ task_refresh() {
 
 task_edit() {
     local title="$1"
-    get_paths
-    if [[ ! -f "$taskpath" ]]; then
+    get_paths "$title"
+    if [[ ! -f "$TASKPATH" ]]; then
         echo "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
         exit 1
     fi
 
-    $EDITOR $taskpath
+    $EDITOR $TASKPATH
     touch_status "$title"
     commit "Edit task '$title'"
 }
@@ -412,14 +421,14 @@ task_lstags() {
 
 task_rm() {
     local title="$1"
-    get_paths
-    if [[ ! -f "$taskpath" ]]; then
+    get_paths "$title"
+    if [[ ! -f "$TASKPATH" ]]; then
         echo "Task '$title' does not exist."
         exit 1
     fi
 
-    rm "$taskpath"
-    rm "$taskstatuspath"
+    rm "$TASKPATH"
+    rm "$TASKSTATUSPATH"
 
     jq --arg title "$title" 'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
     mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
@@ -429,14 +438,14 @@ task_rm() {
 
 task_show() {
     local title="$1"
-    get_paths
-    if [[ ! -f "$taskpath" ]]; then
+    get_paths "$title"
+    if [[ ! -f "$TASKPATH" ]]; then
         echo "Task '$title' does not exist."
         exit 1
     fi
 
-    cat "$taskstatuspath"
-    cat "$taskpath"
+    cat "$TASKSTATUSPATH"
+    cat "$TASKPATH"
 }
 
 task_sync() {
@@ -529,33 +538,32 @@ task_sync() {
 task_update_title() {
     local old_title="$1"
     local new_title="$2"
-    get_paths
-    if [[ ! -f "$taskpath" ]]; then
+    get_paths "$old_title"
+    if [[ ! -f "$TASKPATH" ]]; then
         echo "Task '$old_title' does not exist."
         exit 1
     fi
 
-    mv "$taskpath" "${taskpath%/*}/$(echo "$new_title" | sed 's/ /_/g').md"
-    mv "$taskstatuspath" "${taskstatuspath%/*}/$(echo "$new_title" | sed 's/ /_/g').status"
+    local new_formatted=$(echo "$new_title" | sed 's/ /_/g')
+    mv "$TASKPATH" "${TASKPATH%/*}/${new_formatted}.md"
+    mv "$TASKSTATUSPATH" "${TASKSTATUSPATH%/*}/${new_formatted}.status"
 
-    jq --arg old_title "$old_title" --arg new_title "$new_title" '(.[] | select(.title == $old_title) | .title) = $new_title' "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
-    mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
-
+    update_field "$old_title" "title" "$new_title" "set"
     commit "Update task title from '$old_title' to '$new_title'"
 }
 
 task_update_status() {
     local title="$1"
     local new_status="$2"
-    get_paths
+    get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
         echo "Task '$title' does not exist."
         exit 1
     fi
 
     if [[ "$new_status" = "$CLOSED_STATUS" ]]; then
-        mv "$TASKPATH" "${TASK_ARCHIVE_DIR}/${taskpath#$TASK_ACTIVE_DIR/}"
-        mv "$TASKSTATUSPATH" "${TASK_ARCHIVE_DIR}/${taskstatuspath#$TASK_ACTIVE_DIR/}"
+        mv "$TASKPATH" "${TASK_ARCHIVE_DIR}/${TASKPATH#$TASK_ACTIVE_DIR/}"
+        mv "$TASKSTATUSPATH" "${TASK_ARCHIVE_DIR}/${TASKSTATUSPATH#$TASK_ACTIVE_DIR/}"
 
         jq --arg title "$title" \
             'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" \
