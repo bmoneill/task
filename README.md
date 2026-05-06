@@ -84,14 +84,14 @@ for large collections of tasks, and necessitates the use of `jq`.
 
 ### Creating and Removing Tasks
 
-- `task add "Task Title" --tags tag1,tag2 --supertasks task1,task2 --subtasks task3,task4`:
+- `task add "Task Title" -t tag1,tag2 -S task1,task2 -s task3,task4`:
   Add a new task with the specified title, tags, supertasks, and subtasks, and
   opens the description in the default editor.
 - `task rm "Task Title"`: Delete a task.
 
 ### Listing Tasks
 
-- `task find --tags <tags> --supertasks [tasks] --subtasks [tasks]`: Search for
+- `task find -t <tags> -S [tasks] -s [tasks]`: Search for
   tasks with titles, tags, supertasks, and subtasks matching the term.
 - `task grep "search term"`: Search for tasks with description containing the
   term.
@@ -105,18 +105,17 @@ for large collections of tasks, and necessitates the use of `jq`.
 ### Modifying Tasks
 
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
-- `task update "Task Title" --title "New Title"`: Update the title of a task.
-- `task update "Task Title" --status open|in-progress|closed`: Update the status
-  of a task.
-- `task update "Task Title" --tags --add tag1,tag2`: Add tags to a task.
-- `task update "Task Title" --tags --remove tag1,tag2`: Remove tags from a task.
-- `task update "Task Title" --supertasks --add bigtask1,bigtask2`: Add
+- `task update "Task Title" -t "New Title"`: Update the title of a task.
+- `task update "Task Title" status`: Update the status of a task.
+- `task update "Task Title" -t -a tag1,tag2`: Add tags to a task.
+- `task update "Task Title" -t -r tag1,tag2`: Remove tags from a task.
+- `task update "Task Title" -S -a bigtask1,bigtask2`: Add
   supertasks to a task.
-- `task update "Task Title" --supertasks --remove bigtask1,bigtask2`: Remove
+- `task update "Task Title" -S -r bigtask1,bigtask2`: Remove
   supertasks from a task.
-- `task update "Task Title" --subtasks --add smalltask1,smalltask2`: Add
+- `task update "Task Title" -s -a smalltask1,smalltask2`: Add
   subtasks to a task.
-- `task update "Task Title" --subtasks --remove smalltask1,smalltask2`: Remove
+- `task update "Task Title" -s -r smalltask1,smalltask2`: Remove
   subtasks from a task.
 
 ### Miscellaneous
