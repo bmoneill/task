@@ -8,12 +8,34 @@
 ### CONFIGURATION ###
 #####################
 
-# Define directories and files for tasks, active tasks, archived tasks, and the JSON databases
-TASK_DIR="$HOME/.local/share/tasks"
-ACTIVE_DIR="$TASK_DIR/active"
-ARCHIVE_DIR="$TASK_DIR/archive"
-TASKS_JSON="$TASK_DIR/.tasks.json"
-TAGS_JSON="$TASK_DIR/.tags.json"
+### Paths ###
+
+if [[ -z "$TASK_DIR" ]]; then
+    # Repository path
+    TASK_DIR="$HOME/.local/share/tasks"
+fi
+
+if [[ -z "$TASK_ACTIVE_DIR" ]]; then
+    # Active tasks directory
+    TASK_ACTIVE_DIR="$TASK_DIR/active"
+fi
+
+if [[ -z "$TASK_ARCHIVE_DIR" ]]; then
+    # Archived tasks directory
+    TASK_ARCHIVE_DIR="$TASK_DIR/archive"
+fi
+
+if [[ -z "$TASK_TASKS_JSON" ]]; then
+    # Tasks JSON database
+    TASK_TASKS_JSON="$TASK_DIR/.tasks.json"
+fi
+
+if [[ -z "$TASK_TAGS_JSON" ]]; then
+    # Tags JSON database
+    TASK_TAGS_JSON="$TASK_DIR/.tags.json"
+fi
+
+### Other settings ###
 
 # "Closed" status name: When a task's status matches this string, it will be moved to the archive
 # directory and removed from the active tasks list.
@@ -22,7 +44,11 @@ CLOSED_STATUS="closed"
 # Editor to use if $EDITOR is not set in the environment.
 DEFAULT_EDITOR="nano"
 
-# WARNING: Most users should not need to modify anything below this line. Do so at your own risk.
+
+########################## WARNING!!! ################################
+# Most users should not need to modify anything below this line.
+# Do so at your own risk.
+######################################################################
 
 ###############
 ### GLOBALS ###
@@ -64,7 +90,7 @@ add_to_db() {
         tags: ($tags | split(",") | map(select(length > 0))),
         supertasks: ($supertasks | split(",") | map(select(length > 0))),
         subtasks: ($subtasks | split(",") | map(select(length > 0)))
-    }' | jq -s '.[0] + .[1]' - "$TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
+    }' | jq -s '.[0] + .[1]' - "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
 }
 
 commit() {
@@ -235,8 +261,8 @@ update_field() {
             ;;
     esac
 
-    jq --arg title "$title" --arg value "$value" "$jq_filter" "$TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && \
-        mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
+    jq --arg title "$title" --arg value "$value" "$jq_filter" "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && \
+        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
 }
 
 ################
@@ -247,25 +273,25 @@ task_init() {
     git init "$TASK_DIR"
 
     # Make sure the necessary directories and files exist
-    if [[ ! -d "$ACTIVE_DIR/a-m" ]]; then
-        mkdir -p "$ACTIVE_DIR/a-m"
+    if [[ ! -d "$TASK_ACTIVE_DIR/a-m" ]]; then
+        mkdir -p "$TASK_ACTIVE_DIR/a-m"
     fi
-    if [[ ! -d "$ACTIVE_DIR/n-z" ]]; then
-        mkdir -p "$ACTIVE_DIR/n-z"
+    if [[ ! -d "$TASK_ACTIVE_DIR/n-z" ]]; then
+        mkdir -p "$TASK_ACTIVE_DIR/n-z"
     fi
-    if [[ ! -d "$ARCHIVE_DIR/" ]]; then
-        mkdir -p "$ARCHIVE_DIR"
+    if [[ ! -d "$TASK_ARCHIVE_DIR/" ]]; then
+        mkdir -p "$TASK_ARCHIVE_DIR"
     fi
 
-    if [[ ! -f "$TASKS_JSON" ]]; then
-        echo "[]" > "$TASKS_JSON"
+    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
+        echo "[]" > "$TASK_TASKS_JSON"
     fi
-    if [[ ! -f "$TAGS_JSON" ]]; then
-        echo "[]" > "$TAGS_JSON"
+    if [[ ! -f "$TASK_TAGS_JSON" ]]; then
+        echo "[]" > "$TASK_TAGS_JSON"
     fi
 
     if [[ ! -f "$TASK_DIR/.gitignore" ]]; then
-        echo "$(basename $TASKS_JSON)\n$(basename $TAGS_JSON)" > "$TASK_DIR/.gitignore"
+        echo "$(basename $TASK_TASKS_JSON)\n$(basename $TASK_TAGS_JSON)" > "$TASK_DIR/.gitignore"
     fi
 
     if [[ ! -d "$TASK_DIR/.git" ]]; then
@@ -306,7 +332,7 @@ task_add() {
 }
 
 task_refresh() {
-    if [[ ! -f "$TASKS_JSON" ]]; then
+    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
         echo "[]" > "$TASK_DIR/tasks.json"
     fi
 
@@ -346,11 +372,11 @@ task_git() {
 }
 
 task_ls() {
-    jq -r '.[].title' "$TASKS_JSON"
+    jq -r '.[].title' "$TASK_TASKS_JSON"
 }
 
 task_lsold() {
-    cd "$ARCHIVE_DIR" && find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+    cd "$TASK_ARCHIVE_DIR" && find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
 }
 
 task_lstag() {
@@ -359,7 +385,7 @@ task_lstag() {
 }
 
 task_lstags() {
-    jq -r '.[].name' "$TAGS_JSON"
+    jq -r '.[].name' "$TASK_TAGS_JSON"
 }
 
 task_rm() {
@@ -373,8 +399,8 @@ task_rm() {
     rm "$taskpath"
     rm "$taskstatuspath"
 
-    jq --arg title "$title" 'del(.[] | select(.title == $title))' "$TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
-    mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
+    jq --arg title "$title" 'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
+    mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
 
     commit "Remove task '$title'"
 }
@@ -407,8 +433,8 @@ task_update_title() {
     mv "$taskpath" "${taskpath%/*}/$(echo "$new_title" | sed 's/ /_/g').md"
     mv "$taskstatuspath" "${taskstatuspath%/*}/$(echo "$new_title" | sed 's/ /_/g').status"
 
-    jq --arg old_title "$old_title" --arg new_title "$new_title" '(.[] | select(.title == $old_title) | .title) = $new_title' "$TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
-    mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
+    jq --arg old_title "$old_title" --arg new_title "$new_title" '(.[] | select(.title == $old_title) | .title) = $new_title' "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
+    mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
 
     commit "Update task title from '$old_title' to '$new_title'"
 }
@@ -423,25 +449,25 @@ task_update_status() {
     fi
 
     if [[ "$new_status" = "$CLOSED_STATUS" ]]; then
-        mv "$TASKPATH" "${ARCHIVE_DIR}/${taskpath#$ACTIVE_DIR/}"
-        mv "$TASKSTATUSPATH" "${ARCHIVE_DIR}/${taskstatuspath#$ACTIVE_DIR/}"
+        mv "$TASKPATH" "${TASK_ARCHIVE_DIR}/${taskpath#$TASK_ACTIVE_DIR/}"
+        mv "$TASKSTATUSPATH" "${TASK_ARCHIVE_DIR}/${taskstatuspath#$TASK_ACTIVE_DIR/}"
 
         jq --arg title "$title" \
-            'del(.[] | select(.title == $title))' "$TASKS_JSON" >
+            'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" >
             "$TASK_DIR/tasks.tmp.json" ||
             (perror "Failed to remove task from tasks.json" && exit 1)
 
-        mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
+        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
         commit "Close and archive task '$title'"
     else
         echo "$title\n$new_status\n$(date_iso8601)\n$(date_iso8601)" > "$TASKSTATUSPATH"
 
         jq --arg title "$title" --arg new_status "$new_status" \
-            '(.[] | select(.title == $title) | .status) = $new_status' "$TASKS_JSON" >
+            '(.[] | select(.title == $title) | .status) = $new_status' "$TASK_TASKS_JSON" >
             "$TASK_DIR/tasks.tmp.json" ||
             (perror "Failed to update status in tasks.json" && exit 1)
 
-        mv "$TASK_DIR/tasks.tmp.json" "$TASKS_JSON"
+        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
         commit "Update task '$title' status to '$new_status'"
     fi
 }
