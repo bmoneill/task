@@ -50,6 +50,28 @@ add_to_db() {
     }' | jq -s '.[0] + .[1]' - "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
 }
 
+add_to_csv() {
+    # Add non-existing entries to a comma-separated list
+    local line_number="$1"
+    local to_add="$2"
+
+    local line_name=$(sed -n "${line_number}p" "$taskstatuspath" | cut -d: -f1)
+
+    # TODO finish generalization
+    sed -n "${line_number}p;s/.*: //" "$taskstatuspath" | tr -d '\n' > "$task_dir/current_tags.tmp"
+    for item in $(echo "$to_add" | tr ',' '\n'); do
+        if ! grep -q "^${item}$" "$task_dir/current_tags.tmp"; then
+            if [[ -s "$task_dir/current_tags.tmp" ]]; then
+                echo -n "," >> "$task_dir/current_tags.tmp"
+            fi
+            echo "$item" >> "$task_dir/current_tags.tmp"
+        fi
+    done
+
+    sed -i "5s/.*/Tags: $(cat "$task_dir/current_tags.tmp")/" "$taskstatuspath"
+    rm "$task_dir/current_tags.tmp"
+}
+
 commit() {
     # Commit changes to the git repository with a message
     local message="$1"
@@ -270,6 +292,7 @@ task_update_tags_add() {
     done
 
     sed -i "5s/.*/Tags: $(cat "$task_dir/current_tags.tmp")/" "$taskstatuspath"
+    rm "$task_dir/current_tags.tmp"
 
     jq --arg title "$title" --arg tags "$tags" '(.[] | select(.title == $title) | .tags) += ($tags | split(",") | map(select(length > 0)))' "$tasks_json" > "$task_dir/tasks.tmp.json" && mv "$task_dir/tasks.tmp.json" "$tasks_json"
     commit "Add tags '$tags' to task '$title'"
@@ -286,10 +309,26 @@ task_update_tags_remove() {
 
     sed -i 's/,,/,/g;s/^,//;s/,$//' "$task_dir/current_tags.tmp"
     sed -i "5s/.*/Tags: $(cat "$task_dir/current_tags.tmp")/" "$taskstatuspath"
+    rm "$task_dir/current_tags.tmp"
 }
 
 task_update_supertasks_add() {
-    # TODO
+    local tasks="$1"
+    local title="$2"
+
+    sed -n '6p;s/.*: //' "$taskstatuspath" | tr -d '\n' > "$task_dir/current_supertasks.tmp"
+
+    for task in $(echo "$tasks" | tr ',' '\n'); do
+        if ! grep -q "^$task$" "$task_dir/current_supertasks.tmp"; then
+            if [[ -s "$task_dir/current_supertasks.tmp" ]]; then
+                echo -n "," >> "$task_dir/current_supertasks.tmp"
+            fi
+            echo "$task" >> "$task_dir/current_supertasks.tmp"
+        fi
+    done
+
+    sed -i "6s/.*/Supertasks: $(cat "$task_dir/current_supertasks.tmp")/" "$taskstatuspath"
+    rm "$task_dir/current_supertasks.tmp"
 }
 
 task_update_supertasks_remove() {
@@ -297,7 +336,22 @@ task_update_supertasks_remove() {
 }
 
 task_update_subtasks_add() {
-    # TODO
+    local tasks="$1"
+    local title="$2"
+
+    sed -n '6p;s/.*: //' "$taskstatuspath" | tr -d '\n' > "$task_dir/current_supertasks.tmp"
+
+    for task in $(echo "$tasks" | tr ',' '\n'); do
+        if ! grep -q "^$task$" "$task_dir/current_supertasks.tmp"; then
+            if [[ -s "$task_dir/current_supertasks.tmp" ]]; then
+                echo -n "," >> "$task_dir/current_supertasks.tmp"
+            fi
+            echo "$task" >> "$task_dir/current_supertasks.tmp"
+        fi
+    done
+
+    sed -i "6s/.*/Supertasks: $(cat "$task_dir/current_supertasks.tmp")/" "$taskstatuspath"
+    rm "$task_dir/current_supertasks.tmp"
 }
 
 task_update_subtasks_remove() {
