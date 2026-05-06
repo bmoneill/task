@@ -108,17 +108,7 @@ for large collections of tasks, and necessitates the use of `jq`.
 ### Modifying Tasks
 
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
-- `task update "Task Title" -T "New Title"`: Update the title of a task.
-- `task update "Task Title" status`: Update the status of a task.
-- `task update "Task Title" -t -a tag1,tag2`: Add tags to a task.
-- `task update "Task Title" -t -r tag1,tag2`: Remove tags from a task.
-- `task update "Task Title" -S -a bigtask1,bigtask2`: Add
-  supertasks to a task.
-- `task update "Task Title" -S -r bigtask1,bigtask2`: Remove
-  supertasks from a task.
-- `task update "Task Title" -s -a smalltask1,smalltask2`: Add
-  subtasks to a task.
-- `task update "Task Title" -s -r smalltask1,smalltask2`: Remove
+- `task update "Title" [Status] [-T "New Title"] [-t -a|-r tag1,tag2] [-S -a|-r bigtask1,bigtask2] [-s -a|-r smalltask1,smalltask2]`: Update the title, status, tags, supertasks, and subtasks of a task.
   subtasks from a task.
 
 ### Miscellaneous
