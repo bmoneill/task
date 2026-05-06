@@ -148,7 +148,7 @@ csv_add() {
 
     # Use a different delimiter (|) and escape special characters in the replacement
     local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    sed -i '' "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
+    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
     rm "$temp_file"
 }
 
@@ -179,7 +179,7 @@ csv_remove() {
 
     # Use a different delimiter (|) and escape special characters in the replacement
     local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    sed -i '' "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
+    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
 
     rm "$temp_file"
 }
@@ -219,6 +219,19 @@ perror() {
     echo "Error: $message" >&2
 }
 
+# Compatibility wrapper for sed -i that works on both BSD (macOS) and GNU sed
+_sed_inplace() {
+    local file="$1"
+    local expr="$2"
+    if sed --version >/dev/null 2>&1; then
+        # GNU sed
+        sed -i "$expr" "$file"
+    else
+        # BSD sed (macOS)
+        _sed_inplace "$TASKSTATUSPATH" "$expr" "$file"
+    fi
+}
+
 task_getopts() {
     # Parse command-line options for add, update, and find commands
     while getopts "t:s:S:ar" opt; do
@@ -240,7 +253,7 @@ touch_status() {
     get_paths "$title"
     if [[ -f "$TASKSTATUSPATH" ]]; then
         local timestamp=$(date_iso8601 | sed 's/[&/\\]/\\&/g')
-        sed -i '' "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
+        _sed_inplace "$TASKSTATUSPATH" "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
     else
         echo "Status file for task '$title' does not exist."
         exit 1
