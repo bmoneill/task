@@ -14,7 +14,7 @@ It is inspired by [pass](https://www.passwordstore.org/).
   - [Filesystem](#filesystem)
   - [Tasks](#tasks)
 - [Commands](#commands)
-  - [Creating and Searching Tasks](#creating-and-searching-tasks)
+  - [Creating and Removing Tasks](#creating-and-removing-tasks)
   - [Listing Tasks](#listing-tasks)
   - [Modifying Tasks](#modifying-tasks)
   - [Miscellaneous](#miscellaneous)
@@ -82,19 +82,19 @@ for large collections of tasks, and necessitates the use of `jq`.
 
 ## Commands
 
-### Creating and Searching Tasks
+### Creating and Removing Tasks
 
 - `task add "Task Title" --tags tag1,tag2 --supertasks task1,task2 --subtasks task3,task4`:
   Add a new task with the specified title, tags, supertasks, and subtasks, and
   opens the description in the default editor.
-- `task find --tags <tags> --supertasks [tasks] --subtasks [tasks]`: Search for
-  tasks with titles, tags, supertasks, and subtasks matching the term.
-- `task grep "search term"`: Search for tasks with description containing the
-  term.
 - `task rm "Task Title"`: Delete a task.
 
 ### Listing Tasks
 
+- `task find --tags <tags> --supertasks [tasks] --subtasks [tasks]`: Search for
+  tasks with titles, tags, supertasks, and subtasks matching the term.
+- `task grep "search term"`: Search for tasks with description containing the
+  term.
 - `task ls`: List all active tasks.
 - `task lsold`: List all archived tasks.
 - `task lstag <tag>`: List all active tasks with the specified tag.
