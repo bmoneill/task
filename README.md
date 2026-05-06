@@ -103,6 +103,8 @@ for large collections of tasks, and necessitates the use of `jq`.
 
 ## Miscellaneous
 
+- `task init`: Initialize a new task repository. This should be run once before
+  using any other commands.
 - `task git <git-args>`: Run a git command within the task repository.
 - `task sync`: Automatically run post-checkout. Update JSON database files. You
   should not need to run this command manually.
