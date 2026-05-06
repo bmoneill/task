@@ -148,7 +148,7 @@ csv_add() {
 
     # Use a different delimiter (|) and escape special characters in the replacement
     local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    sed -i "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
+    sed -i '' "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
     rm "$temp_file"
 }
 
@@ -179,7 +179,7 @@ csv_remove() {
 
     # Use a different delimiter (|) and escape special characters in the replacement
     local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    sed -i "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
+    sed -i '' "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
 
     rm "$temp_file"
 }
@@ -240,7 +240,7 @@ touch_status() {
     get_paths "$title"
     if [[ -f "$TASKSTATUSPATH" ]]; then
         local timestamp=$(date_iso8601 | sed 's/[&/\\]/\\&/g')
-        sed -i "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
+        sed -i '' "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
     else
         echo "Status file for task '$title' does not exist."
         exit 1
@@ -345,6 +345,8 @@ task_add() {
         perror "Task '$title' already exists. Use 'task edit \"$title\"' to modify it."
         exit 1
     fi
+
+    mkdir -p "$(dirname "$TASKPATH")"
 
     echo "# $title" > "$TASKPATH"
     echo "Title: $title
