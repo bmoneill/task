@@ -1,7 +1,25 @@
-# task: A simple Git-based task manager
+<div align="center">
+    <h1><b>task</b></h1>
+    <h4>A simple Git-based task manager</h4>
+</div>
 
 task is a simple git-based task manager that allows you to manage tasks using git.
 It is inspired by [pass](https://www.passwordstore.org/).
+
+## Table of Contents
+
+- [Installation](#installation)
+  - [Dependencies](#dependencies)
+- [Structure](#structure)
+  - [Filesystem](#filesystem)
+  - [Tasks](#tasks)
+- [Commands](#commands)
+  - [Creating and Searching Tasks](#creating-and-searching-tasks)
+  - [Listing Tasks](#listing-tasks)
+  - [Modifying Tasks](#modifying-tasks)
+  - [Miscellaneous](#miscellaneous)
+- [Bugs](#bugs)
+- [License](#license)
 
 ## Installation
 
@@ -12,7 +30,7 @@ git clone https://github.com/bmoneill/task
 cd task && sudo ln -s $(pwd)/task.sh /usr/local/bin/task
 ```
 
-## Dependencies
+### Dependencies
 
 - A Unix-like environment (Linux, macOS, WSL)
 - A text editor
@@ -37,7 +55,7 @@ archived/ # Closed/completed tasks
 .tags.json # gitignored index based on tags
 ```
 
-## Tasks
+### Tasks
 
 Individual tasks are represented by two files: a `.md` file that contains the
 task description and a `.status` file. The `.status` file contains metadata about
@@ -64,7 +82,7 @@ for large collections of tasks, and necessitates the use of `jq`.
 
 ## Commands
 
-## Creating and Searching Tasks
+### Creating and Searching Tasks
 
 - `task add "Task Title" --tags tag1,tag2 --supertasks task1,task2 --subtasks task3,task4`:
   Add a new task with the specified title, tags, supertasks, and subtasks, and
@@ -75,7 +93,7 @@ for large collections of tasks, and necessitates the use of `jq`.
   term.
 - `task rm "Task Title"`: Delete a task.
 
-## Listing Tasks
+### Listing Tasks
 
 - `task ls`: List all active tasks.
 - `task lsold`: List all archived tasks.
@@ -84,7 +102,7 @@ for large collections of tasks, and necessitates the use of `jq`.
 - `task show "Task Title"`: Show the details of a task, including its description,
   status, tags, supertasks, and subtasks.
 
-## Updating / Modifying Tasks
+### Modifying Tasks
 
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
 - `task update "Task Title" --title "New Title"`: Update the title of a task.
@@ -101,10 +119,19 @@ for large collections of tasks, and necessitates the use of `jq`.
 - `task update "Task Title" --subtasks --remove smalltask1,smalltask2`: Remove
   subtasks from a task.
 
-## Miscellaneous
+### Miscellaneous
 
 - `task init`: Initialize a new task repository. This should be run once before
   using any other commands.
 - `task git <git-args>`: Run a git command within the task repository.
 - `task sync`: Automatically run post-checkout. Update JSON database files. You
   should not need to run this command manually.
+
+## Bugs
+
+If you find a bug, submit an issue, PR, or email me with a description and/or patch.
+
+## License
+
+Copyright (c) 2026 Ben O'Neill <ben@oneill.sh>. This work is released under
+the terms of the MIT License. See [LICENSE](LICENSE) for the license terms.
