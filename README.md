@@ -27,7 +27,10 @@ Clone the repo and somehow add `task.sh` to your PATH:
 
 ```shell
 git clone https://github.com/bmoneill/task
-cd task && sudo ln -s $(pwd)/task.sh /usr/local/bin/task
+cd task
+cp config.def.mk config.mk
+# Edit config.mk
+sudo make install
 ```
 
 ### Dependencies
@@ -92,20 +95,20 @@ for large collections of tasks, and necessitates the use of `jq`.
 ### Listing Tasks
 
 - `task find -t <tags> -S [tasks] -s [tasks]`: Search for
-  tasks with titles, tags, supertasks, and subtasks matching the term.
+  tasks with tags, supertasks, and subtasks matching the given criteria.
 - `task grep "search term"`: Search for tasks with description containing the
   term.
 - `task ls`: List all active tasks.
 - `task lsold`: List all archived tasks.
 - `task lstag <tag>`: List all active tasks with the specified tag.
-- `task lstags`: List all tags and the active tasks associated with them.
+- `task lstags`: List all tags.
 - `task show "Task Title"`: Show the details of a task, including its description,
   status, tags, supertasks, and subtasks.
 
 ### Modifying Tasks
 
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
-- `task update "Task Title" -t "New Title"`: Update the title of a task.
+- `task update "Task Title" -T "New Title"`: Update the title of a task.
 - `task update "Task Title" status`: Update the status of a task.
 - `task update "Task Title" -t -a tag1,tag2`: Add tags to a task.
 - `task update "Task Title" -t -r tag1,tag2`: Remove tags from a task.
