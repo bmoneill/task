@@ -1,0 +1,67 @@
+.TH TASK 1 "May 2026" "task" "User Commands"
+.SH SYNOPSIS
+.B task
+[command] [options]
+
+.SH DESCRIPTION
+This is a Git-based task manager.
+
+.SH COMMANDS - CREATING AND REMOVING TASKS
+.TP
+.B add [TITLE] [-t tags] [-s subtasks] [-S supertasks]
+Adds a new task with the given title, tags, supertasks, and subtasks.
+The task is then opened in the default editor.
+.TP
+.B rm [TITLE]
+Removes the task with the given title.
+
+.SH COMMANDS - FINDING AND LISTING TASKS
+.TP
+.B find [-t tags] [-s subtasks] [-S supertasks]
+Search for tasks with tags, supertasks, or subtasks matching the given criteria.
+.TP
+.B grep [TERM]
+Search for tasks with description containing the given term.
+.TP
+.B ls
+List all active tasks.
+.TP
+.B lsold
+List all archived (completed) tasks.
+.TP
+.B lstag [TAG]
+List all active tasks with the given tag.
+.TP
+.B lstags
+List all tags.
+.TP
+.B show [TITLE]
+Show the details of the task with the given title.
+
+.SH COMMANDS - MODIFYING TASKS
+.TP
+.B edit [TITLE]
+Open the task with the given title in the default editor.
+.TP
+.B update [TITLE] [STATUS] [-T title] [-a|-r] [-t tags] [-s subtasks] [-S supertasks]
+Update the task with the given title, changing its status, title, tags, supertasks, and subtasks as specified.
+-a and -r specify if the given tags, supertasks, and subtasks should be added to or removed from the task.
+
+.SH COMMANDS- MISCELLANEOUS
+.TP
+.B init
+Initialize a new task repository in the default directory.
+.TP
+.B git [git-args...]
+Run the given git command in the task repository.
+.TP
+.B sync
+Update JSON database files. This should not need to be run manually.
+.SH AUTHOR
+Written by Ben O'Neill <ben@oneill.sh>.
+.SH BUGS
+If any bugs are found, email the author.
+.SH COPYRIGHT
+Copyright \(co 2026 Ben O'Neill <ben@oneill.sh>. License: MIT.
+.SH SEE ALSO
+.BR git (1)
