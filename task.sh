@@ -224,6 +224,12 @@ get_paths() {
     TASKSTATUSPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.status"
 }
 
+git_state() {
+    # Print the current commit and the changed files, to tell if a git command changed any tasks
+    git -C "$TASK_DIR" rev-parse -q --verify HEAD
+    git -C "$TASK_DIR" status --porcelain
+}
+
 perror() {
     # Print an error message to stderr
     local message="$1"
@@ -607,7 +613,18 @@ task_find() {
 }
 
 task_git() {
-    cd "$TASK_DIR" && git "$@"
+    local before
+    local exit_status
+
+    before="$(git_state)"
+    (cd "$TASK_DIR" && git "$@")
+    exit_status=$?
+
+    # The post-checkout hook does not run for every command that changes files, such as pull and reset
+    if [[ "$(git_state)" != "$before" ]]; then
+        task_sync > /dev/null || return 1
+    fi
+    return "$exit_status"
 }
 
 task_grep() {

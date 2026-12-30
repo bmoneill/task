@@ -96,8 +96,8 @@ collections of tasks, and necessitates the use of `jq`. The index is updated by
 that `task init` installs.
 
 Git does not clone hooks, so run `task init` once after cloning a task repository.
-Git also does not run the hook for every command that changes files, so run
-`task sync` after `task git pull`.
+Git also does not run the hook for every command that changes files. `task git`
+takes care of that, but run `task sync` after using plain `git pull`.
 
 ## Commands
 
@@ -135,9 +135,9 @@ Git also does not run the hook for every command that changes files, so run
   using any other commands, and once after cloning a task repository. It also
   repairs a repository made by an older version.
 - `task git <git-args>`: Run a git command within the task repository.
-- `task sync`: Rebuild the JSON index. This is run automatically on checkout, but
-  should be run manually after `task git pull` or changing `.status` files by
-  hand.
+- `task sync`: Rebuild the JSON index. This is run automatically on checkout and by
+  `task git`, but should be run manually after plain `git pull` or changing
+  `.status` files by hand.
 
 ## Bugs
 
