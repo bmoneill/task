@@ -469,10 +469,21 @@ task_lstags() {
 
 task_rm() {
     local title="$1"
+    local file_title
+
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
         perror "Task '$title' does not exist."
         exit 1
+    fi
+
+    # Another title can map to the same file name, so check whose files these are
+    if [[ -f "$TASKSTATUSPATH" ]]; then
+        file_title="$(sed -n 's/^Title: //p' "$TASKSTATUSPATH" | head -n 1)"
+        if [[ -n "$file_title" ]] && [[ "$file_title" != "$title" ]]; then
+            perror "Task '$title' does not exist. Did you mean '$file_title'?"
+            exit 1
+        fi
     fi
 
     write_index --arg title "$title" 'map(select(.title != $title))' "$TASK_TASKS_JSON" || exit 1
