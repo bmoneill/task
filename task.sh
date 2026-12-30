@@ -419,6 +419,23 @@ task_git() {
     cd "$TASK_DIR" && git "$@"
 }
 
+task_grep() {
+    local term="${1:-}"
+    local files=("$TASK_ACTIVE_DIR"/*/*.md)
+
+    if [[ -z "$term" ]]; then
+        perror "grep requires a search term"
+        return 1
+    fi
+
+    # The glob is left as is when there are no tasks, so nothing can match
+    if [[ ! -e "${files[0]}" ]]; then
+        return 1
+    fi
+
+    grep -H -e "$term" -- "${files[@]}"
+}
+
 task_ls() {
     jq -r '.[].title' "$TASK_TASKS_JSON"
 }
@@ -714,7 +731,7 @@ case "$1" in
         ;;
     grep)
         shift
-        grep "$1" "$TASK_DIR/active/*/*.md"
+        task_grep "$@"
         ;;
     init)
         task_init
