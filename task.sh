@@ -77,8 +77,13 @@ TASK_OP=""
 ### HELPERS ###
 ###############
 
+# jq function that turns a comma-separated list into an array, without whitespace around the items,
+# empty items, or duplicates
+JQ_ITEMS='def items: split(",") | map(gsub("^\\s+|\\s+$"; "")) |
+    reduce .[] as $item ([]; if $item == "" or index($item) then . else . + [$item] end);'
+
 add_to_db() {
-    # Add a task to the tasks.json database
+    # Add a task to the tasks.json database, replacing any entry with the same title
     local title="$1"
     local status="$2"
     local created_at="$3"
@@ -88,35 +93,36 @@ add_to_db() {
     local subtasks="$7"
 
     if [[ -z "$title" ]] || [[ -z "$status" ]] || [[ -z "$created_at" ]] || [[ -z "$updated_at" ]]; then
-        perror "Error: add_to_db requires title, status, created_at, and updated_at"
+        perror "add_to_db requires title, status, created_at, and updated_at"
         return 1
     fi
 
     if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_TASKS_JSON"
+        task_sync > /dev/null || return 1
     fi
 
-    jq -n --arg title "$title" --arg status "$status" --arg created_at "$created_at" --arg updated_at "$updated_at" --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '{
-        title: $title,
-        status: $status,
-        created_at: $created_at,
-        updated_at: $updated_at,
-        tags: ($tags | split(",") | map(select(length > 0))),
-        supertasks: ($supertasks | split(",") | map(select(length > 0))),
-        subtasks: ($subtasks | split(",") | map(select(length > 0)))
-    }' | jq -s '.[0] + .[1]' - "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    write_index --arg title "$title" --arg status "$status" --arg created_at "$created_at" --arg updated_at "$updated_at" --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" "$JQ_ITEMS"'
+        map(select(.title != $title)) + [{
+            title: $title,
+            status: $status,
+            created_at: $created_at,
+            updated_at: $updated_at,
+            tags: ($tags | items),
+            supertasks: ($supertasks | items),
+            subtasks: ($subtasks | items)
+        }]' "$TASK_TASKS_JSON"
 }
 
 commit() {
-    # Commit changes to the git repository with a message
+    # Commit changes to the git repository with a message, if there are any
     local message="$1"
 
     if [[ -z "$message" ]]; then
-        perror "Error: commit requires a message"
+        perror "commit requires a message"
         return 1
     fi
 
-    (cd "$TASK_DIR" && git add . && git commit -m "$message")
+    (cd "$TASK_DIR" && git add . && { git diff --cached --quiet || git commit -m "$message"; })
 }
 
 csv_add() {
@@ -268,7 +274,7 @@ update_field() {
     local operation="$4"
 
     if [[ -z "$title" ]] || [[ -z "$field" ]] || [[ -z "$operation" ]]; then
-        echo "Error: update_field requires title, field, and operation" >&2
+        perror "update_field requires title, field, and operation"
         return 1
     fi
 
@@ -278,28 +284,54 @@ update_field() {
         set)
             if [[ "$field" == "status" ]] || [[ "$field" == "title" ]]; then
                 # Simple string field
-                jq_filter="(.[] | select(.title == \$title) | .$field) = \$value"
+                jq_filter='$value'
             else
-                echo "Error: 'set' operation only supported for status and title fields" >&2
+                perror "'set' operation only supported for status and title fields"
                 return 1
             fi
             ;;
         add)
-            # Array field: append items
-            jq_filter="(.[] | select(.title == \$title) | .$field) += (\$value | split(\",\") | map(select(length > 0)))"
+            # Array field: append items that are not in it yet
+            jq_filter='. + (($value | items) - .)'
             ;;
         remove)
             # Array field: remove items
-            jq_filter="(.[] | select(.title == \$title) | .$field) -= (\$value | split(\",\") | map(select(length > 0)))"
+            jq_filter='. - ($value | items)'
             ;;
         *)
-            echo "Error: operation must be 'set', 'add', or 'remove'" >&2
+            perror "operation must be 'set', 'add', or 'remove'"
             return 1
             ;;
     esac
 
-    jq --arg title "$title" --arg value "$value" "$jq_filter" "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && \
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    write_index --arg title "$title" --arg field "$field" --arg value "$value" "$JQ_ITEMS"'
+        if any(.[]; .title == $title) then
+            (.[] | select(.title == $title) | .[$field]) |= ('"$jq_filter"')
+        else
+            error("no task \"" + $title + "\" in the index, try running task sync")
+        end' "$TASK_TASKS_JSON"
+}
+
+write_index() {
+    # Replace tasks.json with the output of jq, run with the given arguments, and rebuild tags.json
+    # from it. Neither file is touched if jq fails.
+    local tasks_temp
+    local tags_temp
+
+    tasks_temp="$(mktemp)" || return 1
+    tags_temp="$(mktemp)" || { rm -f "$tasks_temp"; return 1; }
+
+    # With -e, jq also fails if there is no output, as with an empty input file
+    if jq -e "$@" > "$tasks_temp" &&
+        jq '[.[].tags[]] | unique | map({name: .})' "$tasks_temp" > "$tags_temp" &&
+        mv -f "$tasks_temp" "$TASK_TASKS_JSON" &&
+        mv -f "$tags_temp" "$TASK_TAGS_JSON"; then
+        return 0
+    fi
+
+    rm -f "$tasks_temp" "$tags_temp"
+    perror "Failed to update the task index"
+    return 1
 }
 
 ################
@@ -307,42 +339,53 @@ update_field() {
 ################
 
 task_init() {
-    git init "$TASK_DIR"
-
-    # Make sure the necessary directories and files exist
-    if [[ ! -d "$TASK_ACTIVE_DIR/a-m" ]]; then
-        mkdir -p "$TASK_ACTIVE_DIR/a-m"
-    fi
-    if [[ ! -d "$TASK_ACTIVE_DIR/n-z" ]]; then
-        mkdir -p "$TASK_ACTIVE_DIR/n-z"
-    fi
-    if [[ ! -d "$TASK_ARCHIVE_DIR/" ]]; then
-        mkdir -p "$TASK_ARCHIVE_DIR"
-    fi
-
-    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_TASKS_JSON"
-    fi
-    if [[ ! -f "$TASK_TAGS_JSON" ]]; then
-        echo "[]" > "$TASK_TAGS_JSON"
-    fi
-
-    if [[ ! -f "$TASK_DIR/.gitignore" ]]; then
-        echo "$(basename $TASK_TASKS_JSON)\n$(basename $TASK_TAGS_JSON)" > "$TASK_DIR/.gitignore"
-    fi
+    local gitignore="$TASK_DIR/.gitignore"
+    local hook="$TASK_DIR/.git/hooks/post-checkout"
+    local message="Task repository already initialized at $TASK_DIR"
+    local script
+    local file
 
     if [[ ! -d "$TASK_DIR/.git" ]]; then
-        (cd "$TASK_DIR" && git init)
-        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-        commit "Initialize repository"
-        echo "Initialized task repository at $TASK_DIR"
-    else
-        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-        echo "Task repository already initialized at $TASK_DIR"
+        git init "$TASK_DIR" || return 1
+        message="Initialized task repository at $TASK_DIR"
     fi
 
+    # Make sure the necessary directories exist
+    mkdir -p "$TASK_ACTIVE_DIR/a-m" "$TASK_ACTIVE_DIR/n-z" "$TASK_ARCHIVE_DIR" "$TASK_DIR/.git/hooks" || return 1
+
+    # Clean up after older versions, which wrote a literal \n here and left a temporary file behind
+    if [[ "$(cat "$gitignore" 2>/dev/null)" == '.tasks.json\n.tags.json' ]]; then
+        rm "$gitignore"
+    fi
+    rm -f "$TASK_DIR/tasks.tmp.json"
+
+    # Keep the JSON indexes out of git, unless they are outside of the repository anyway
+    touch "$gitignore"
+    for file in "$TASK_TASKS_JSON" "$TASK_TAGS_JSON"; do
+        if [[ "$file" != "$TASK_DIR"/* ]]; then
+            continue
+        fi
+        if ! grep -qxF "$(basename "$file")" "$gitignore"; then
+            # The last line may lack a newline
+            if [[ -n "$(tail -c 1 "$gitignore")" ]]; then
+                echo >> "$gitignore"
+            fi
+            basename "$file" >> "$gitignore"
+        fi
+        git -C "$TASK_DIR" rm -q -f --cached --ignore-unmatch "${file#"$TASK_DIR"/}" || return 1
+    done
+
+    # Install the hook, but leave one that the user wrote alone. git runs it at the top of the
+    # repository, where neither TASK_DIR nor a PATH with task in it can be relied on.
+    if [[ ! -f "$hook" ]] || grep -q -e '\\n\\ntask sync' -e '^# Written by task init' "$hook"; then
+        script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+        printf '#!/usr/bin/env bash\n# Written by task init, which will overwrite any changes\nTASK_DIR="$PWD" %q sync\n' "$script" > "$hook"
+        chmod +x "$hook"
+    fi
+
+    task_sync > /dev/null || return 1
+    commit "Initialize repository" || return 1
+    echo "$message"
 }
 
 task_add() {
@@ -375,16 +418,6 @@ Subtasks: $subtasks" > "$TASKSTATUSPATH"
 
     $EDITOR $TASKPATH
     commit "Add task '$title'"
-}
-
-task_refresh() {
-    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_DIR/tasks.json"
-    fi
-
-    for task_file in "$TASK_DIR"/active/*/*.md; do
-        add_to_db "$(basename "$task_file" .md | sed 's/_/ /')" "open" "$(date_iso8601)" "$(date_iso8601)" "" "" ""
-    done
 }
 
 task_edit() {
@@ -436,17 +469,25 @@ task_lstags() {
 
 task_rm() {
     local title="$1"
+    local file_title
+
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
+        perror "Task '$title' does not exist."
         exit 1
     fi
 
-    rm "$TASKPATH"
-    rm "$TASKSTATUSPATH"
+    # Another title can map to the same file name, so check whose files these are
+    if [[ -f "$TASKSTATUSPATH" ]]; then
+        file_title="$(sed -n 's/^Title: //p' "$TASKSTATUSPATH" | head -n 1)"
+        if [[ -n "$file_title" ]] && [[ "$file_title" != "$title" ]]; then
+            perror "Task '$title' does not exist. Did you mean '$file_title'?"
+            exit 1
+        fi
+    fi
 
-    jq --arg title "$title" 'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
-    mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    write_index --arg title "$title" 'map(select(.title != $title))' "$TASK_TASKS_JSON" || exit 1
+    rm -f "$TASKPATH" "$TASKSTATUSPATH" || exit 1
 
     commit "Remove task '$title'"
 }
@@ -467,85 +508,55 @@ task_sync() {
     # Synchronize the task database by rebuilding tasks.json and tags.json
     # This should be run automatically by the post-checkout git hook
     # and can be run manually if the JSON indexes become out-of-sync.
-    local tasks_temp="$task_dir/.tasks.tmp.json"
-    local tags_temp="$task_dir/.tags.tmp.json"
+    local entries_temp
+    local status_file
+    local entry
+    local task_count=0
 
     echo "Syncing task database..."
 
-    # Initialize empty arrays
-    echo "[]" > "$tasks_temp"
-    echo "[]" > "$tags_temp"
-
-    local task_count=0
-    local tag_set_file="$task_dir/.tag_set.tmp"
-    > "$tag_set_file"  # Clear the file
+    entries_temp="$(mktemp)" || return 1
 
     # Scan all .status files in active directories
-    for status_file in "$active_dir"/*/*.status; do
+    for status_file in "$TASK_ACTIVE_DIR"/*/*.status; do
         if [[ ! -f "$status_file" ]]; then
             continue
         fi
 
-        task_count=$((task_count + 1))
-        local task_dir_rel=$(dirname "$status_file")
-        local task_base=$(basename "$status_file" .status)
-        local md_file="$task_dir_rel/$task_base.md"
-
-        # Parse .status file
-        local title=$(sed -n '1p' "$status_file" | sed 's/^Title: //')
-        local status=$(sed -n '2p' "$status_file" | sed 's/^Status: //')
-        local created_at=$(sed -n '3p' "$status_file" | sed 's/^Created At: //')
-        local updated_at=$(sed -n '4p' "$status_file" | sed 's/^Updated At: //')
-        local tags=$(sed -n '5p' "$status_file" | sed 's/^Tags: //')
-        local supertasks=$(sed -n '6p' "$status_file" | sed 's/^Supertasks: //')
-        local subtasks=$(sed -n '7p' "$status_file" | sed 's/^Subtasks: //')
+        # Parse .status file, without output if it has no title
+        if ! entry="$(jq -Rn "$JQ_ITEMS"'
+            reduce (inputs | capture("^(?<key>[^:]+): ?(?<value>.*)$")) as $line ({}; .[$line.key] //= $line.value) |
+            select((.Title // "") != "") | {
+                title: .Title,
+                status: (.Status // ""),
+                created_at: (.["Created At"] // ""),
+                updated_at: (.["Updated At"] // ""),
+                tags: ((.Tags // "") | items),
+                supertasks: ((.Supertasks // "") | items),
+                subtasks: ((.Subtasks // "") | items)
+            }' "$status_file")"; then
+            rm -f "$entries_temp"
+            perror "Failed to read $status_file, task index not updated"
+            return 1
+        fi
 
         # Validate required fields
-        if [[ -z "$title" ]]; then
+        if [[ -z "$entry" ]]; then
             echo "  Warning: Task at $status_file has no title, skipping" >&2
             continue
         fi
 
-        # Add task to tasks.json
-        local task_entry=$(jq -n \
-            --arg title "$title" \
-            --arg status "$status" \
-            --arg created_at "$created_at" \
-            --arg updated_at "$updated_at" \
-            --arg tags "$tags" \
-            --arg supertasks "$supertasks" \
-            --arg subtasks "$subtasks" \
-            '{
-                title: $title,
-                status: $status,
-                created_at: $created_at,
-                updated_at: $updated_at,
-                tags: ($tags | split(",") | map(select(length > 0)) | map(gsub("^\\s+|\\s+$"; ""))),
-                supertasks: ($supertasks | split(",") | map(select(length > 0)) | map(gsub("^\\s+|\\s+$"; ""))),
-                subtasks: ($subtasks | split(",") | map(select(length > 0)) | map(gsub("^\\s+|\\s+$"; "")))
-            }')
-
-        jq ". += [$task_entry]" "$tasks_temp" > "$tasks_temp.swap" && mv "$tasks_temp.swap" "$tasks_temp"
-
-        # Collect unique tags
-        if [[ -n "$tags" ]]; then
-            echo "$tags" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' >> "$tag_set_file"
-        fi
-
+        echo "$entry" >> "$entries_temp"
+        task_count=$((task_count + 1))
         echo -n '.'
     done
 
-    # Build tags.json from collected tags
-    if [[ -f "$tag_set_file" ]]; then
-        sort -u "$tag_set_file" | jq -R '{name: .}' | jq -s '.' > "$tags_temp"
-        rm "$tag_set_file"
-    else
-        echo "[]" > "$tags_temp"
+    # Replace the old JSON files
+    if ! write_index -s '.' "$entries_temp"; then
+        rm -f "$entries_temp"
+        return 1
     fi
-
-    # Atomically replace the old JSON files
-    mv "$tasks_temp" "$TASK_TASKS_JSON"
-    mv "$tags_temp" "$TASK_TAGS_JSON"
+    rm -f "$entries_temp"
 
     echo "Synced $task_count tasks and updated JSON indexes."
 }
