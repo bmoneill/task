@@ -268,6 +268,57 @@ task_getopts() {
     fi
 }
 
+require_arg() {
+    # Exit with an error if the argument a command needs is missing or empty
+    local name="$1"
+    local command="$2"
+    local value="${3:-}"
+
+    if [[ -z "$value" ]]; then
+        perror "$command requires a $name"
+        exit 1
+    fi
+
+    # Only add and update take anything else
+    if [[ $# -gt 3 ]] && [[ "$command" != "add" ]] && [[ "$command" != "update" ]]; then
+        perror "Unexpected argument: $4"
+        exit 1
+    fi
+}
+
+usage() {
+    # Print the list of commands and options
+    cat <<EOF
+Usage: task <command> [options]
+
+Commands:
+  add TITLE [options]              Add a new task and open it in the editor
+  edit TITLE                       Edit the description of a task
+  find [options]                   Search for tasks matching the given options
+  git [git-args...]                Run a git command in the task repository
+  grep TERM                        Search task descriptions for the term
+  help                             Show this help
+  init                             Initialize a new task repository
+  ls                               List all active tasks
+  lsold                            List all archived tasks
+  lstag TAG                        List all active tasks with the given tag
+  lstags                           List all tags
+  rm TITLE                         Delete a task
+  show TITLE                       Show the details of a task
+  sync                             Update JSON database files
+  update TITLE [STATUS] [options]  Update status, title, tags, or related tasks
+
+Options for add, find, and update:
+  -t tags                          Comma-separated tags
+  -s subtasks                      Comma-separated subtasks
+  -S supertasks                    Comma-separated supertasks
+
+Options for update:
+  -T title                         Set a new title
+  -a, -r                           Add or remove tags, subtasks, and supertasks
+EOF
+}
+
 
 touch_status() {
     # Update the "Updated At" timestamp in the task's status file to the current time
@@ -685,6 +736,25 @@ if [ -z "$EDITOR" ]; then
     EDITOR="$DEFAULT_EDITOR"
 fi
 
+# Check the command and its arguments
+case "${1:-}" in
+    add|edit|rm|show|update) require_arg "title" "$@" ;;
+    lstag) require_arg "tag" "$@" ;;
+    find|git|grep|init|ls|lsold|lstags|sync) ;;
+    help|-h|--help)
+        usage
+        exit 0
+        ;;
+    "")
+        usage >&2
+        exit 1
+        ;;
+    *)
+        perror "Unknown command '$1'. Run 'task help' for a list of commands."
+        exit 1
+        ;;
+esac
+
 case "$1" in
     add)
         shift
@@ -779,6 +849,4 @@ case "$1" in
     sync)
         task_sync
         ;;
-    *)
-        echo "Usage: task <command> [options]"
 esac
