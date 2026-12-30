@@ -377,16 +377,6 @@ Subtasks: $subtasks" > "$TASKSTATUSPATH"
     commit "Add task '$title'"
 }
 
-task_refresh() {
-    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_DIR/tasks.json"
-    fi
-
-    for task_file in "$TASK_DIR"/active/*/*.md; do
-        add_to_db "$(basename "$task_file" .md | sed 's/_/ /')" "open" "$(date_iso8601)" "$(date_iso8601)" "" "" ""
-    done
-}
-
 task_edit() {
     local title="$1"
     get_paths "$title"
