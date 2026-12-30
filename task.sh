@@ -200,8 +200,9 @@ get_paths() {
         exit 1
     fi
 
-    if [[ "$title" == -* ]] || [[ "$title" == */* ]] || [[ "$title" == *$'\n'* ]]; then
-        perror "Invalid task title '$title': it cannot start with '-' or contain '/' or a newline."
+    # Titles starting with '.' would be hidden files, which globs such as *.status skip
+    if [[ "$title" == [-.]* ]] || [[ "$title" == */* ]] || [[ "$title" == *$'\n'* ]]; then
+        perror "Invalid task title '$title': it cannot start with '-' or '.', or contain '/' or a newline."
         exit 1
     fi
 
