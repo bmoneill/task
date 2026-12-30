@@ -1,4 +1,6 @@
 .TH TASK 1 "2026-12-30" "task" "User Commands"
+.SH NAME
+task \- a simple Git-based task manager
 .SH SYNOPSIS
 .B task
 command [options]
@@ -11,10 +13,12 @@ This is a Git-based task manager.
 .B add TITLE [-t tags] [-s subtasks] [-S supertasks]
 Adds a new task with the given title, tags, supertasks, and subtasks.
 The task is then opened in the default editor.
-The title cannot be blank, start with \- or ., or contain / or a newline.
+The title cannot be blank, start with \- or ., or contain /, a
+comma, or a newline.
 .TP
 .B rm TITLE
-Removes the task with the given title.
+Removes the task with the given title, or an archived task if there is no active
+one with the title.
 
 .SH COMMANDS - FINDING AND LISTING TASKS
 .TP
@@ -38,7 +42,7 @@ List all active tasks with the given tag.
 List all tags of active tasks.
 .TP
 .B show TITLE
-Show the details of the task with the given title.
+Show the details of the active or archived task with the given title.
 
 .SH COMMANDS - MODIFYING TASKS
 .TP
@@ -49,7 +53,8 @@ Open the task with the given title in the default editor.
 Update the task with the given title, changing its status, title, tags,
 supertasks, and subtasks as specified.
 \-t, \-s, and \-S require either \-a to add the given items or \-r to remove them.
-Setting the status to "closed" archives the task.
+Setting the status to "closed" archives the task, and any other status
+reopens it.
 
 .SH COMMANDS - MISCELLANEOUS
 .TP
