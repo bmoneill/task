@@ -87,7 +87,8 @@ cannot be blank, start with `-` or `.`, or contain `/` or a newline.
 Task statuses can be any string, but setting a task's status to
 "closed" will archive it, and it will no longer be visible using
 any command other than `task lsold`. Recommended statuses are "open",
-"in-progress", and "closed".
+"in-progress", and "closed". If there is an archived task with the same title
+already, the files of the new one get a number, such as `a_task.2.md`.
 
 A JSON index of active tasks and their tags is generated locally and gitignored
 to avoid potential merge conflicts. This allows for quick lookups for large

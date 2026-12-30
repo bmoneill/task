@@ -841,14 +841,18 @@ task_update_status() {
 task_update_status_closed() {
     # Close the current task, move it to the archive, and remove it from the indexes
     local title="$1"
-    local archive_path="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_base="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_path="$archive_base"
     local archive_status_path="${archive_path%.md}.status"
+    local count=1
     local temp_dir
 
-    if [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; then
-        perror "An archived task '$title' already exists."
-        return 1
-    fi
+    # Number the files if there is an archived task with the same name already
+    while [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; do
+        count=$((count + 1))
+        archive_path="${archive_base%.md}.$count.md"
+        archive_status_path="${archive_path%.md}.status"
+    done
 
     temp_dir=$(mktemp -d) || return 1
 
