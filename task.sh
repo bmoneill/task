@@ -208,11 +208,6 @@ get_paths() {
     fi
 }
 
-list_titles() {
-    # List all task titles from the active directory
-    find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
-}
-
 perror() {
     # Print an error message to stderr
     local message="$1"
