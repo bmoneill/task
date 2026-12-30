@@ -41,9 +41,6 @@ ln -s "$bash" "$tmp/bin/bash" || exit 1
 export PATH="$tmp/bin:$PATH"
 cd "$tmp" || exit 1
 
-# Run each command in its own process group, so that all of it can be killed
-set -m
-
 ###############
 ### HELPERS ###
 ###############
@@ -80,9 +77,12 @@ t() {
     shift
 
     command="task $*"
-    # The outer redirection hides a harmless setpgid warning of bash 3.2
+    # -m gives the command its own process group, so that all of it can be killed. The outer
+    # redirection hides a harmless setpgid warning of bash 3.2.
+    set -m
     { "$tmp/bin/task" "$@" > "$tmp/out" 2> "$tmp/err" < /dev/null & } 2>/dev/null
     pid=$!
+    set +m
     while kill -0 "$pid" 2>/dev/null; do
         if [[ $SECONDS -ge $end ]]; then
             kill -9 -- "-$pid"
