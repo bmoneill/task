@@ -410,7 +410,7 @@ task_find() {
             (if $tags != "" then (.tags | index($tags)) else true end) and
             (if $supertasks != "" then (.supertasks | index($supertasks)) else true end) and
             (if $subtasks != "" then (.subtasks | index($subtasks)) else true end)
-        ) | .title' "$TASK_DIR/tasks.json"
+        ) | .title' "$TASK_TASKS_JSON"
 }
 
 task_git() {
@@ -426,8 +426,14 @@ task_lsold() {
 }
 
 task_lstag() {
-    local tag="$1"
-    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$TASK_DIR/tasks.json"
+    local tag="${1:-}"
+
+    if [[ -z "$tag" ]]; then
+        perror "lstag requires a tag"
+        return 1
+    fi
+
+    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$TASK_TASKS_JSON"
 }
 
 task_lstags() {
