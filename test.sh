@@ -120,9 +120,8 @@ files() {
 }
 
 index() {
-    # Print the indexes in a form that can be compared. The order depends on the order of the
-    # commands, and updated_at is only refreshed by a sync.
-    jq -S 'map(del(.updated_at)) | sort_by(.title)' "$TASK_DIR/.tasks.json"
+    # Print the indexes in a form that can be compared. The order depends on the order of the commands.
+    jq -S 'sort_by(.title)' "$TASK_DIR/.tasks.json"
     jq -c . "$TASK_DIR/.tags.json"
 }
 
@@ -178,7 +177,7 @@ t 1 add "fix bike"
 t 1 add fix_bike
 t 1 add "no argument" -t
 t 1 add "bad option" -x
-for title in "" " " -t .hidden a/b ../escaped $'two\nlines'; do
+for title in "" " " -t .hidden a/b a,b ../escaped $'two\nlines'; do
     t 1 add "$title"
 done
 is "commits" "$(commits)" "$count"
@@ -208,6 +207,23 @@ is "output" "$(sed -n -e 1p -e '$p' "$tmp/out")" $'Title: fix bike\n# fix bike'
 echo "call the shop -now" >> "$TASK_DIR/active/a-m/Alpha.md"
 t 0 edit Alpha
 t 1 edit nope
+t 1 edit fix_bike
+t 1 show fix_bike
+
+# Without a change there is nothing to commit
+count="$(commits)"
+t 0 edit Alpha
+is "commits" "$(commits)" "$count"
+
+# The task is not added if the editor fails, unless something was written
+EDITOR=false
+t 1 add unwanted
+is "files" "$(files active/n-z/ | grep unwanted)" ""
+t 0 ls
+is "output" "$(out)" $'Alpha\nfix bike\nzebra'
+t 1 edit Alpha
+is "commits" "$(commits)" "$count"
+EDITOR=true
 t 0 grep -now
 is "output" "$(out)" "$TASK_DIR/active/a-m/Alpha.md:call the shop -now"
 t 1 grep nowhere
@@ -246,6 +262,13 @@ t 1 update nope open
 t 1 update fix_bike open
 t 1 update "big zebra" -T Alpha
 t 1 update "big zebra" -T a/b
+t 1 update "big zebra" -T a,b
+t 1 update "big zebra" -a -t ,
+is "error" "$(cat "$tmp/err")" "Error: No tags given"
+t 1 update "big zebra" " "
+updated="$(field active/a-m/big_zebra "Updated At")"
+t 0 update "big zebra" -r -t nope
+is "updated at" "$(field active/a-m/big_zebra "Updated At")" "$updated"
 t 1 update "big zebra"
 t 1 update "big zebra" -t home
 t 1 update "big zebra" -a -r -t home
@@ -299,13 +322,55 @@ is "output" "$(out)" ""
 # Closing another task with the title of an archived one keeps both
 for number in 1 2 3; do
     t 0 add weekly -t "week $number"
-    t 0 update weekly closed
+    # Commands tell them apart by the time of the last update, in seconds
+    sleep 1
+    t 0 update weekly "closed "
 done
 is "archive" "$(files archive/n-z/ | grep weekly)" \
     $'weekly.2.md\nweekly.2.status\nweekly.3.md\nweekly.3.status\nweekly.md\nweekly.status'
 is "tags" "$(field archive/n-z/weekly Tags),$(field archive/n-z/weekly.3 Tags)" "week 1,week 3"
 t 0 lsold
 is "output" "$(out)" $'snake_case bike\nweekly\nweekly\nweekly'
+
+# Without an active task, commands use the archived task that was updated last
+t 0 show weekly
+is "tags" "$(sed -n 's/^Tags: //p' "$tmp/out")" "week 3"
+t 1 edit weekly
+is "error" "$(cat "$tmp/err")" "Error: Task 'weekly' is closed. Use 'task update \"weekly\" open' to reopen it."
+t 1 update weekly closed
+t 0 update weekly " in-progress "
+is "status" "$(field active/n-z/weekly Status)" "in-progress"
+is "tags" "$(field active/n-z/weekly Tags)" "week 3"
+t 0 lstag "week 3"
+is "output" "$(out)" "weekly"
+before="$(index)"
+t 0 sync
+is "index" "$(index)" "$before"
+t 0 rm weekly
+t 0 rm weekly
+is "archive" "$(files archive/n-z/ | grep weekly)" $'weekly.md\nweekly.status'
+t 0 rm weekly
+t 1 rm weekly
+
+##################
+### REFERENCES ###
+##################
+
+t 0 add parent -s "child,child 2,x&y"
+t 0 add child -S parent
+t 0 add old -s child
+t 0 update old closed
+t 0 update child -T 'kid|&'
+is "subtasks" "$(field active/n-z/parent Subtasks)" 'kid|&,child 2,x&y'
+is "subtasks of an archived task" "$(field archive/n-z/old Subtasks)" 'kid|&'
+t 0 find -s 'kid|&'
+is "output" "$(out)" "parent"
+t 0 rm parent
+is "supertasks" "$(field 'active/a-m/kid|&' Supertasks)" ""
+t 0 find -S parent
+is "output" "$(out)" ""
+t 0 rm 'kid|&'
+is "subtasks of an archived task" "$(field archive/n-z/old Subtasks)" ""
 
 #############
 ### CLONE ###
