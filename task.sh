@@ -731,30 +731,39 @@ case "$1" in
         shift
         title="$1"
         shift
+        status=""
+        if [[ $# -gt 0 ]] && [[ "$1" != -* ]]; then
+            status="$1"
+            shift
+        fi
         task_getopts "t:s:S:T:ar" "$@"
-        if [[ "$TASK_OP" == "add" ]]; then
-            if [[ -n "$TASK_TAGS" ]]; then
-                task_update_tags_add "$TASK_TAGS" "$title"
+
+        if [[ -n "$TASK_TAGS$TASK_SUPERTASKS$TASK_SUBTASKS" ]]; then
+            if [[ -z "$TASK_OP" ]]; then
+                perror "update requires -a (add) or -r (remove) with -t, -s, and -S"
+                exit 1
             fi
-            if [[ -n "$TASK_SUPERTASKS" ]]; then
-                task_update_supertasks_add "$TASK_SUPERTASKS" "$title"
-            fi
-            if [[ -n "$TASK_SUBTASKS" ]]; then
-                task_update_subtasks_add "$TASK_SUBTASKS" "$title"
-            fi
-        elif [[ "$TASK_OP" == "remove" ]]; then
-            if [[ -n "$TASK_TAGS" ]]; then
-                task_update_tags_remove "$TASK_TAGS" "$title"
-            fi
-            if [[ -n "$TASK_SUPERTASKS" ]]; then
-                task_update_supertasks_remove "$TASK_SUPERTASKS" "$title"
-            fi
-            if [[ -n "$TASK_SUBTASKS" ]]; then
-                task_update_subtasks_remove "$TASK_SUBTASKS" "$title"
-            fi
-        else
-            perror "Error: update requires -a (add) or -r (remove) operation flag"
+        elif [[ -z "$TASK_TITLE$status" ]]; then
+            perror "update requires a status, -T, -t, -s, or -S"
             exit 1
+        fi
+
+        # Stop at the first failure. The status goes last, as closing a task archives it.
+        if [[ -n "$TASK_TAGS" ]]; then
+            "task_update_tags_$TASK_OP" "$TASK_TAGS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_SUPERTASKS" ]]; then
+            "task_update_supertasks_$TASK_OP" "$TASK_SUPERTASKS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_SUBTASKS" ]]; then
+            "task_update_subtasks_$TASK_OP" "$TASK_SUBTASKS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_TITLE" ]]; then
+            task_update_title "$title" "$TASK_TITLE" || exit 1
+            title="$TASK_TITLE"
+        fi
+        if [[ -n "$status" ]]; then
+            task_update_status "$title" "$status" || exit 1
         fi
         ;;
     rm)
