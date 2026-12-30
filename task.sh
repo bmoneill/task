@@ -465,16 +465,35 @@ task_find() {
     local supertasks="$2"
     local subtasks="$3"
 
+    # A task matches if it has every given item; an empty filter matches all tasks
     jq -r --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '
+        def items: split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0));
         .[] | select(
-            (if $tags != "" then (.tags | index($tags)) else true end) and
-            (if $supertasks != "" then (.supertasks | index($supertasks)) else true end) and
-            (if $subtasks != "" then (.subtasks | index($subtasks)) else true end)
-        ) | .title' "$TASK_DIR/tasks.json"
+            (($tags | items) - .tags == []) and
+            (($supertasks | items) - .supertasks == []) and
+            (($subtasks | items) - .subtasks == [])
+        ) | .title' "$TASK_TASKS_JSON"
 }
 
 task_git() {
     cd "$TASK_DIR" && git "$@"
+}
+
+task_grep() {
+    local term="${1:-}"
+    local files=("$TASK_ACTIVE_DIR"/*/*.md)
+
+    if [[ -z "$term" ]]; then
+        perror "grep requires a search term"
+        return 1
+    fi
+
+    # The glob is left as is when there are no tasks, so nothing can match
+    if [[ ! -e "${files[0]}" ]]; then
+        return 1
+    fi
+
+    grep -H -e "$term" -- "${files[@]}"
 }
 
 task_ls() {
@@ -482,12 +501,37 @@ task_ls() {
 }
 
 task_lsold() {
-    cd "$TASK_ARCHIVE_DIR" && find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+    local file title
+
+    # git does not keep empty directories, so a clone may have no archive
+    if [[ ! -d "$TASK_ARCHIVE_DIR" ]]; then
+        return 0
+    fi
+
+    find "$TASK_ARCHIVE_DIR" -type f -name "*.md" | while IFS= read -r file; do
+        title=""
+        if [[ -f "${file%.md}.status" ]]; then
+            title="$(sed -n '1s/^Title: //p' "${file%.md}.status")"
+        fi
+
+        # Fall back to the file name if there is no title to read
+        if [[ -z "$title" ]]; then
+            title="$(basename "$file" .md)"
+            title="${title//_/ }"
+        fi
+        printf '%s\n' "$title"
+    done
 }
 
 task_lstag() {
-    local tag="$1"
-    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$TASK_DIR/tasks.json"
+    local tag="${1:-}"
+
+    if [[ -z "$tag" ]]; then
+        perror "lstag requires a tag"
+        return 1
+    fi
+
+    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$TASK_TASKS_JSON"
 }
 
 task_lstags() {
@@ -807,7 +851,7 @@ case "$1" in
         ;;
     grep)
         shift
-        grep "$1" "$TASK_DIR/active/*/*.md"
+        task_grep "$@"
         ;;
     init)
         task_init
