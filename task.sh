@@ -996,6 +996,10 @@ esac
 
 check_setup "$1"
 
+# Git sets these when it runs a hook. They would point the commands below at the repository of the hook.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
+
 case "$1" in
     add)
         shift
