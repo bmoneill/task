@@ -264,6 +264,14 @@ rm -f "$TASK_DIR/.tasks.json" "$TASK_DIR/.tags.json"
 t 0 git checkout -q -b other
 is "index" "$(index)" "$before"
 
+# There is no hook for reset
+t 0 git reset -q --hard HEAD~1
+t 0 ls
+is "output" "$(out)" $'Alpha\nfix bike\nzebra'
+t 0 git reset -q --hard ORIG_HEAD
+is "index" "$(index)" "$before"
+t 1 git diff --quiet HEAD~1
+
 ############################
 ### CLOSING AND REMOVING ###
 ############################
@@ -288,6 +296,17 @@ t 0 rm "big zebra"
 t 0 ls
 is "output" "$(out)" ""
 
+# Closing another task with the title of an archived one keeps both
+for number in 1 2 3; do
+    t 0 add weekly -t "week $number"
+    t 0 update weekly closed
+done
+is "archive" "$(files archive/n-z/ | grep weekly)" \
+    $'weekly.2.md\nweekly.2.status\nweekly.3.md\nweekly.3.status\nweekly.md\nweekly.status'
+is "tags" "$(field archive/n-z/weekly Tags),$(field archive/n-z/weekly.3 Tags)" "week 1,week 3"
+t 0 lsold
+is "output" "$(out)" $'snake_case bike\nweekly\nweekly\nweekly'
+
 #############
 ### CLONE ###
 #############
@@ -300,6 +319,34 @@ t 1 ls
 t 0 sync
 t 0 ls
 is "output" "$(out)" "keep"
+
+# The clone has no hooks, so only task git updates its index
+original="$tmp/my tasks"
+TASK_DIR="$original"
+t 0 add pulled -t remote
+TASK_DIR="$tmp/clone"
+t 0 git pull -q
+t 0 ls
+is "output" "$(out)" $'keep\npulled'
+t 0 lstags
+is "output" "$(out)" $'remote\nsafe'
+
+##################
+### GIT HOOKS ###
+##################
+
+# Git sets GIT_DIR and others for hooks, which must not redirect task to that repository
+git init -q "$tmp/project"
+git -C "$tmp/project" commit -q --allow-empty -m "Start"
+count="$(commits)"
+export GIT_DIR="$tmp/project/.git" GIT_WORK_TREE="$tmp/project" GIT_INDEX_FILE="$tmp/project/.git/index"
+"$tmp/bin/task" add "from hook" > "$tmp/out" 2>&1 < /dev/null
+is "exit status" "$?" 0
+unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+command="task add from a git hook"
+is "commits" "$(commits)" "$((count + 1))"
+is "commits in the other repository" "$(git -C "$tmp/project" rev-list --count HEAD)" 1
+is "git status" "$(git -C "$TASK_DIR" status --porcelain)" ""
 
 ####################
 ### MAKE INSTALL ###
