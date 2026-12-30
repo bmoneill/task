@@ -124,32 +124,29 @@ csv_add() {
     local line_number="$1"
     local items_to_add="$2"
     local field_name="$3"
+    local current
 
     if [[ -z "$line_number" ]] || [[ -z "$items_to_add" ]] || [[ -z "$field_name" ]]; then
-        perror "Error: csv_add requires line_number, items_to_add, and field_name"
+        perror "csv_add requires line_number, items_to_add, and field_name"
         return 1
     fi
 
-    local temp_file="$TASK_DIR/current_csv.tmp"
+    current=$(sed -n "${line_number}s/^${field_name}://p" "$TASKSTATUSPATH")
+    set_status_line "$line_number" "$field_name" "$(csv_normalize "$current,$items_to_add")"
+}
 
-    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+csv_normalize() {
+    # Print a comma-separated list without surrounding whitespace, empty items, and duplicates
+    local list=""
+    local item
 
-    for item in $(echo "$items_to_add" | tr ',' '\n'); do
-        item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-
-        # Check if item already exists in the list
-        if ! grep -q "^${item}$" "$temp_file"; then
-            if [[ -s "$temp_file" ]]; then
-                echo -n "," >> "$temp_file"
-            fi
-            echo "$item" >> "$temp_file"
+    while read -r item; do
+        if [[ -n "$item" ]] && [[ ",$list," != *",$item,"* ]]; then
+            list="${list:+$list,}$item"
         fi
-    done
+    done < <(printf '%s\n' "$1" | tr ',' '\n')
 
-    # Use a different delimiter (|) and escape special characters in the replacement
-    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
-    rm "$temp_file"
+    printf '%s\n' "$list"
 }
 
 csv_remove() {
@@ -157,31 +154,25 @@ csv_remove() {
     local line_number="$1"
     local items_to_remove="$2"
     local field_name="$3"
+    local list=""
+    local current item
 
     if [[ -z "$line_number" ]] || [[ -z "$items_to_remove" ]] || [[ -z "$field_name" ]]; then
-        perror "Error: csv_remove requires line_number, items_to_remove, and field_name"
+        perror "csv_remove requires line_number, items_to_remove, and field_name"
         return 1
     fi
 
-    local temp_file="$TASK_DIR/current_csv.tmp"
+    current=$(sed -n "${line_number}s/^${field_name}://p" "$TASKSTATUSPATH")
+    items_to_remove=$(csv_normalize "$items_to_remove")
 
-    # Extract current value from the specified line, remove the field prefix
-    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+    # Keep the items that are not in the list of items to remove
+    while read -r item; do
+        if [[ ",$items_to_remove," != *",$item,"* ]]; then
+            list="${list:+$list,}$item"
+        fi
+    done < <(csv_normalize "$current" | tr ',' '\n')
 
-    # Remove items from the list
-    for item in $(echo "$items_to_remove" | tr ',' '\n'); do
-        item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-        sed -i "s|${item}||g" "$temp_file"
-    done
-
-    # Clean up multiple commas and leading/trailing commas
-    sed -i 's/,,/,/g;s/^,//;s/,$//' "$temp_file"
-
-    # Use a different delimiter (|) and escape special characters in the replacement
-    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
-
-    rm "$temp_file"
+    set_status_line "$line_number" "$field_name" "$list"
 }
 
 date_iso8601() {
@@ -232,6 +223,27 @@ _sed_inplace() {
     fi
 }
 
+set_status_line() {
+    # Set the value of a field in the current task's status file
+    local line_number="$1"
+    local field_name="$2"
+    local value="$3"
+
+    if [[ "$value" == *$'\n'* ]]; then
+        perror "$field_name cannot contain a newline"
+        return 1
+    fi
+
+    if ! sed -n "${line_number}p" "$TASKSTATUSPATH" | grep -q "^${field_name}:"; then
+        perror "Line $line_number of '$TASKSTATUSPATH' is not '$field_name'"
+        return 1
+    fi
+
+    # Escape characters that are special in the replacement
+    value=$(printf '%s\n' "$value" | sed 's/[&|\\]/\\&/g')
+    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${value}|"
+}
+
 task_getopts() {
     # Parse command-line options for add, update, and find commands
     while getopts "t:s:S:ar" opt; do
@@ -252,10 +264,9 @@ touch_status() {
     local title="$1"
     get_paths "$title"
     if [[ -f "$TASKSTATUSPATH" ]]; then
-        local timestamp=$(date_iso8601 | sed 's/[&/\\]/\\&/g')
-        _sed_inplace "$TASKSTATUSPATH" "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
+        set_status_line 4 "Updated At" "$(date_iso8601)"
     else
-        echo "Status file for task '$title' does not exist."
+        perror "Status file for task '$title' does not exist."
         exit 1
     fi
 }
