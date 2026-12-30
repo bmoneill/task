@@ -82,13 +82,15 @@ Subtasks: smalltask1,smalltask2
 ```
 
 Both files are named after the title, with underscores instead of spaces. Titles
-cannot be blank, start with `-` or `.`, or contain `/` or a newline.
+cannot be blank, start with `-` or `.`, or contain `/`, `,` or a newline. Renaming
+or deleting a task also changes the supertasks and subtasks of other tasks.
 
 Task statuses can be any string, but setting a task's status to
-"closed" will archive it, and it will no longer be visible using
-any command other than `task lsold`. Recommended statuses are "open",
+"closed" will archive it, and it will only be visible using `task lsold` and
+`task show`. Setting any other status reopens it. Recommended statuses are "open",
 "in-progress", and "closed". If there is an archived task with the same title
-already, the files of the new one get a number, such as `a_task.2.md`.
+already, the files of the new one get a number, such as `a_task.2.md`, and commands
+use the last one updated.
 
 A JSON index of active tasks and their tags is generated locally and gitignored
 to avoid potential merge conflicts. This allows for quick lookups for large
@@ -107,7 +109,8 @@ takes care of that, but run `task sync` after using plain `git pull`.
 - `task add "Task Title" [-t tag1,tag2] [-S task1,task2] [-s task3,task4]`:
   Add a new task with the specified title, tags, supertasks, and subtasks, and
   open the description in the default editor.
-- `task rm "Task Title"`: Delete a task.
+- `task rm "Task Title"`: Delete a task, or an archived task if there is no active
+  one with the title.
 
 ### Listing Tasks
 
