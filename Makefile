@@ -8,6 +8,7 @@ all:
 
 install:
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
+	rm -f $(DESTDIR)$(PREFIX)/bin/task
 	cp -f task.sh $(DESTDIR)$(PREFIX)/bin/task
 	chmod 755 $(DESTDIR)$(PREFIX)/bin/task
 	mkdir -p $(DESTDIR)$(MANPREFIX)/man1
