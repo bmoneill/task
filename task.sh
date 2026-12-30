@@ -268,6 +268,37 @@ task_getopts() {
     fi
 }
 
+check_setup() {
+    # Exit with an error if something the given command depends on is missing
+    local command="$1"
+    local dep
+
+    for dep in git jq; do
+        if ! command -v "$dep" >/dev/null 2>&1; then
+            perror "$dep is not installed"
+            exit 1
+        fi
+    done
+
+    if [[ "$command" == "init" ]]; then
+        return
+    fi
+    if [[ ! -e "$TASK_DIR/.git" ]]; then
+        perror "No task repository at $TASK_DIR. Run 'task init' to create it."
+        exit 1
+    fi
+
+    # The indexes are gitignored, so a fresh clone does not have them
+    case "$command" in
+        add|find|ls|lstag|lstags|rm|update)
+            if [[ ! -f "$TASK_TASKS_JSON" ]] || [[ ! -f "$TASK_TAGS_JSON" ]]; then
+                perror "No task index at $TASK_DIR. Run 'task sync' to build it."
+                exit 1
+            fi
+            ;;
+    esac
+}
+
 require_arg() {
     # Exit with an error if the argument a command needs is missing or empty
     local name="$1"
@@ -754,6 +785,8 @@ case "${1:-}" in
         exit 1
         ;;
 esac
+
+check_setup "$1"
 
 case "$1" in
     add)
