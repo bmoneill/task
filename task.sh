@@ -244,6 +244,22 @@ set_status_line() {
     _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${value}|"
 }
 
+set_task_paths() {
+    # Set the paths for a task like get_paths, but exit if the task does not exist
+    local title="$1"
+    get_paths "$title"
+    if [[ ! -f "$TASKPATH" ]] || [[ ! -f "$TASKSTATUSPATH" ]]; then
+        perror "Task '$title' does not exist."
+        exit 1
+    fi
+
+    # Different titles can share a path ("a b" and "a_b"), but the index needs the exact one
+    if [[ "$(sed -n '1p' "$TASKSTATUSPATH")" != "Title: $title" ]]; then
+        perror "Task '$title' does not exist. '$TASKSTATUSPATH' has another title."
+        exit 1
+    fi
+}
+
 task_getopts() {
     # Parse command-line options for add, update, and find commands
     while getopts "t:s:S:ar" opt; do
@@ -612,57 +628,81 @@ task_update_status() {
 }
 
 task_update_tags_add() {
-    local tags="$1"
+    local tags
     local title="$2"
 
-    csv_add 5 "$tags" "Tags"
-    update_field "$title" "tags" "$tags" "add"
-    commit "Add tags '$tags' to task '$title'"
+    tags=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 5 "$tags" "Tags" && \
+        touch_status "$title" && \
+        update_field "$title" "tags" "$tags" "add" && \
+        commit "Add tags '$tags' to task '$title'"
 }
 
 task_update_tags_remove() {
-    local tags="$1"
+    local tags
     local title="$2"
 
-    csv_remove 5 "$tags" "Tags"
-    update_field "$title" "tags" "$tags" "remove"
-    commit "Remove tags '$tags' from task '$title'"
+    tags=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 5 "$tags" "Tags" && \
+        touch_status "$title" && \
+        update_field "$title" "tags" "$tags" "remove" && \
+        commit "Remove tags '$tags' from task '$title'"
 }
 
 task_update_supertasks_add() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_add 6 "$tasks" "Supertasks"
-    update_field "$title" "supertasks" "$tasks" "add"
-    commit "Add supertasks '$tasks' to task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 6 "$tasks" "Supertasks" && \
+        touch_status "$title" && \
+        update_field "$title" "supertasks" "$tasks" "add" && \
+        commit "Add supertasks '$tasks' to task '$title'"
 }
 
 task_update_supertasks_remove() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_remove 6 "$tasks" "Supertasks"
-    update_field "$title" "supertasks" "$tasks" "remove"
-    commit "Remove supertasks '$tasks' from task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 6 "$tasks" "Supertasks" && \
+        touch_status "$title" && \
+        update_field "$title" "supertasks" "$tasks" "remove" && \
+        commit "Remove supertasks '$tasks' from task '$title'"
 }
 
 task_update_subtasks_add() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_add 7 "$tasks" "Subtasks"
-    update_field "$title" "subtasks" "$tasks" "add"
-    commit "Add subtasks '$tasks' to task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 7 "$tasks" "Subtasks" && \
+        touch_status "$title" && \
+        update_field "$title" "subtasks" "$tasks" "add" && \
+        commit "Add subtasks '$tasks' to task '$title'"
 }
 
 task_update_subtasks_remove() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_remove 7 "$tasks" "Subtasks"
-    update_field "$title" "subtasks" "$tasks" "remove"
-    commit "Remove subtasks '$tasks' from task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 7 "$tasks" "Subtasks" && \
+        touch_status "$title" && \
+        update_field "$title" "subtasks" "$tasks" "remove" && \
+        commit "Remove subtasks '$tasks' from task '$title'"
 }
 
 ##################
