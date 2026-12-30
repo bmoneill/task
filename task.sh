@@ -597,34 +597,73 @@ task_update_title() {
 task_update_status() {
     local title="$1"
     local new_status="$2"
-    get_paths "$title"
-    if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
-        exit 1
+
+    if [[ -z "$new_status" ]]; then
+        perror "Status cannot be empty."
+        return 1
     fi
 
-    if [[ "$new_status" = "$CLOSED_STATUS" ]]; then
-        mv "$TASKPATH" "${TASK_ARCHIVE_DIR}/${TASKPATH#$TASK_ACTIVE_DIR/}"
-        mv "$TASKSTATUSPATH" "${TASK_ARCHIVE_DIR}/${TASKSTATUSPATH#$TASK_ACTIVE_DIR/}"
+    set_task_paths "$title"
 
-        jq --arg title "$title" \
-            'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" \
-            > "$TASK_DIR/tasks.tmp.json" || \\
-            (perror "Failed to remove task from tasks.json" && exit 1)
+    if [[ "$new_status" == "$CLOSED_STATUS" ]]; then
+        task_update_status_closed "$title"
+        return
+    fi
 
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
-        commit "Close and archive task '$title'"
-    else
-        echo "$title\n$new_status\n$(date_iso8601)\n$(date_iso8601)" > "$TASKSTATUSPATH"
-
-        jq --arg title "$title" --arg new_status "$new_status" \
-            '(.[] | select(.title == $title) | .status) = $new_status' "$TASK_TASKS_JSON" \
-            > "$TASK_DIR/tasks.tmp.json" || \
-            (perror "Failed to update status in tasks.json" && exit 1)
-
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    set_status_line 2 "Status" "$new_status" && \
+        touch_status "$title" && \
+        update_field "$title" "status" "$new_status" "set" && \
         commit "Update task '$title' status to '$new_status'"
+}
+
+task_update_status_closed() {
+    # Close the current task, move it to the archive, and remove it from the indexes
+    local title="$1"
+    local archive_path="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_status_path="${archive_path%.md}.status"
+    local temp_dir
+
+    if [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; then
+        perror "An archived task '$title' already exists."
+        return 1
     fi
+
+    temp_dir=$(mktemp -d) || return 1
+
+    # Build the new indexes first, so that the task is not touched if that fails
+    if ! jq --arg title "$title" 'del(.[] | select(.title == $title))' \
+            "$TASK_TASKS_JSON" > "$temp_dir/tasks.json" || \
+        ! jq '[.[].tags[]] | unique | map({name: .})' \
+            "$temp_dir/tasks.json" > "$temp_dir/tags.json" || \
+        ! cp "$TASKSTATUSPATH" "$temp_dir/status"; then
+        perror "Failed to remove task '$title' from the index."
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    if ! { set_status_line 2 "Status" "$CLOSED_STATUS" && \
+        touch_status "$title" && \
+        mkdir -p "$(dirname "$archive_path")" && \
+        mv "$TASKPATH" "$archive_path" && \
+        mv "$TASKSTATUSPATH" "$archive_status_path"; }; then
+        perror "Failed to archive task '$title'."
+        if [[ ! -e "$TASKPATH" ]]; then
+            mv "$archive_path" "$TASKPATH"
+        fi
+        cp "$temp_dir/status" "$TASKSTATUSPATH"
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    if ! mv "$temp_dir/tasks.json" "$TASK_TASKS_JSON" || \
+        ! mv "$temp_dir/tags.json" "$TASK_TAGS_JSON"; then
+        perror "Failed to write the index. Run 'task sync' to rebuild it."
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    rm -r "$temp_dir"
+    commit "Close and archive task '$title'"
 }
 
 task_update_tags_add() {
