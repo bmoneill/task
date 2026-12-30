@@ -580,18 +580,37 @@ task_sync() {
 task_update_title() {
     local old_title="$1"
     local new_title="$2"
-    get_paths "$old_title"
-    if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$old_title' does not exist."
-        exit 1
+    local old_path old_status_path
+
+    set_task_paths "$old_title"
+    old_path="$TASKPATH"
+    old_status_path="$TASKSTATUSPATH"
+
+    # The files may already be the same if only the case or an underscore changes
+    get_paths "$new_title"
+    if [[ -e "$TASKPATH" && ! "$TASKPATH" -ef "$old_path" ]] || \
+        [[ -e "$TASKSTATUSPATH" && ! "$TASKSTATUSPATH" -ef "$old_status_path" ]]; then
+        perror "Task '$new_title' already exists."
+        return 1
     fi
 
-    local new_formatted=$(echo "$new_title" | sed 's/ /_/g')
-    mv "$TASKPATH" "${TASKPATH%/*}/${new_formatted}.md"
-    mv "$TASKSTATUSPATH" "${TASKSTATUSPATH%/*}/${new_formatted}.status"
+    if [[ "$TASKPATH" != "$old_path" ]]; then
+        if ! mkdir -p "$(dirname "$TASKPATH")" || ! mv "$old_path" "$TASKPATH"; then
+            return 1
+        fi
+        if ! mv "$old_status_path" "$TASKSTATUSPATH"; then
+            mv "$TASKPATH" "$old_path"
+            return 1
+        fi
+        # Without this, git keeps the old name if only the case changes on macOS
+        git --literal-pathspecs -C "$TASK_DIR" rm -q --cached --ignore-unmatch \
+            "$old_path" "$old_status_path" || return 1
+    fi
 
-    update_field "$old_title" "title" "$new_title" "set"
-    commit "Update task title from '$old_title' to '$new_title'"
+    set_status_line 1 "Title" "$new_title" && \
+        touch_status "$new_title" && \
+        update_field "$old_title" "title" "$new_title" "set" && \
+        commit "Update task title from '$old_title' to '$new_title'"
 }
 
 task_update_status() {
