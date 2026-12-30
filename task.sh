@@ -130,32 +130,29 @@ csv_add() {
     local line_number="$1"
     local items_to_add="$2"
     local field_name="$3"
+    local current
 
     if [[ -z "$line_number" ]] || [[ -z "$items_to_add" ]] || [[ -z "$field_name" ]]; then
-        perror "Error: csv_add requires line_number, items_to_add, and field_name"
+        perror "csv_add requires line_number, items_to_add, and field_name"
         return 1
     fi
 
-    local temp_file="$TASK_DIR/current_csv.tmp"
+    current=$(sed -n "${line_number}s/^${field_name}://p" "$TASKSTATUSPATH")
+    set_status_line "$line_number" "$field_name" "$(csv_normalize "$current,$items_to_add")"
+}
 
-    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+csv_normalize() {
+    # Print a comma-separated list without surrounding whitespace, empty items, and duplicates
+    local list=""
+    local item
 
-    for item in $(echo "$items_to_add" | tr ',' '\n'); do
-        item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-
-        # Check if item already exists in the list
-        if ! grep -q "^${item}$" "$temp_file"; then
-            if [[ -s "$temp_file" ]]; then
-                echo -n "," >> "$temp_file"
-            fi
-            echo "$item" >> "$temp_file"
+    while read -r item; do
+        if [[ -n "$item" ]] && [[ ",$list," != *",$item,"* ]]; then
+            list="${list:+$list,}$item"
         fi
-    done
+    done < <(printf '%s\n' "$1" | tr ',' '\n')
 
-    # Use a different delimiter (|) and escape special characters in the replacement
-    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
-    rm "$temp_file"
+    printf '%s\n' "$list"
 }
 
 csv_remove() {
@@ -163,31 +160,25 @@ csv_remove() {
     local line_number="$1"
     local items_to_remove="$2"
     local field_name="$3"
+    local list=""
+    local current item
 
     if [[ -z "$line_number" ]] || [[ -z "$items_to_remove" ]] || [[ -z "$field_name" ]]; then
-        perror "Error: csv_remove requires line_number, items_to_remove, and field_name"
+        perror "csv_remove requires line_number, items_to_remove, and field_name"
         return 1
     fi
 
-    local temp_file="$TASK_DIR/current_csv.tmp"
+    current=$(sed -n "${line_number}s/^${field_name}://p" "$TASKSTATUSPATH")
+    items_to_remove=$(csv_normalize "$items_to_remove")
 
-    # Extract current value from the specified line, remove the field prefix
-    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+    # Keep the items that are not in the list of items to remove
+    while read -r item; do
+        if [[ ",$items_to_remove," != *",$item,"* ]]; then
+            list="${list:+$list,}$item"
+        fi
+    done < <(csv_normalize "$current" | tr ',' '\n')
 
-    # Remove items from the list
-    for item in $(echo "$items_to_remove" | tr ',' '\n'); do
-        item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-        sed -i "s|${item}||g" "$temp_file"
-    done
-
-    # Clean up multiple commas and leading/trailing commas
-    sed -i 's/,,/,/g;s/^,//;s/,$//' "$temp_file"
-
-    # Use a different delimiter (|) and escape special characters in the replacement
-    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
-
-    rm "$temp_file"
+    set_status_line "$line_number" "$field_name" "$list"
 }
 
 date_iso8601() {
@@ -234,7 +225,44 @@ _sed_inplace() {
         sed -i "$expr" "$file"
     else
         # BSD sed (macOS)
-        _sed_inplace "$TASKSTATUSPATH" "$expr" "$file"
+        sed -i '' "$expr" "$file"
+    fi
+}
+
+set_status_line() {
+    # Set the value of a field in the current task's status file
+    local line_number="$1"
+    local field_name="$2"
+    local value="$3"
+
+    if [[ "$value" == *$'\n'* ]]; then
+        perror "$field_name cannot contain a newline"
+        return 1
+    fi
+
+    if ! sed -n "${line_number}p" "$TASKSTATUSPATH" | grep -q "^${field_name}:"; then
+        perror "Line $line_number of '$TASKSTATUSPATH' is not '$field_name'"
+        return 1
+    fi
+
+    # Escape characters that are special in the replacement
+    value=$(printf '%s\n' "$value" | sed 's/[&|\\]/\\&/g')
+    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${value}|"
+}
+
+set_task_paths() {
+    # Set the paths for a task like get_paths, but exit if the task does not exist
+    local title="$1"
+    get_paths "$title"
+    if [[ ! -f "$TASKPATH" ]] || [[ ! -f "$TASKSTATUSPATH" ]]; then
+        perror "Task '$title' does not exist."
+        exit 1
+    fi
+
+    # Different titles can share a path ("a b" and "a_b"), but the index needs the exact one
+    if [[ "$(sed -n '1p' "$TASKSTATUSPATH")" != "Title: $title" ]]; then
+        perror "Task '$title' does not exist. '$TASKSTATUSPATH' has another title."
+        exit 1
     fi
 }
 
@@ -258,10 +286,9 @@ touch_status() {
     local title="$1"
     get_paths "$title"
     if [[ -f "$TASKSTATUSPATH" ]]; then
-        local timestamp=$(date_iso8601 | sed 's/[&/\\]/\\&/g')
-        _sed_inplace "$TASKSTATUSPATH" "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
+        set_status_line 4 "Updated At" "$(date_iso8601)"
     else
-        echo "Status file for task '$title' does not exist."
+        perror "Status file for task '$title' does not exist."
         exit 1
     fi
 }
@@ -564,105 +591,187 @@ task_sync() {
 task_update_title() {
     local old_title="$1"
     local new_title="$2"
-    get_paths "$old_title"
-    if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$old_title' does not exist."
-        exit 1
+    local old_path old_status_path
+
+    set_task_paths "$old_title"
+    old_path="$TASKPATH"
+    old_status_path="$TASKSTATUSPATH"
+
+    # The files may already be the same if only the case or an underscore changes
+    get_paths "$new_title"
+    if [[ -e "$TASKPATH" && ! "$TASKPATH" -ef "$old_path" ]] || \
+        [[ -e "$TASKSTATUSPATH" && ! "$TASKSTATUSPATH" -ef "$old_status_path" ]]; then
+        perror "Task '$new_title' already exists."
+        return 1
     fi
 
-    local new_formatted=$(echo "$new_title" | sed 's/ /_/g')
-    mv "$TASKPATH" "${TASKPATH%/*}/${new_formatted}.md"
-    mv "$TASKSTATUSPATH" "${TASKSTATUSPATH%/*}/${new_formatted}.status"
+    if [[ "$TASKPATH" != "$old_path" ]]; then
+        if ! mkdir -p "$(dirname "$TASKPATH")" || ! mv "$old_path" "$TASKPATH"; then
+            return 1
+        fi
+        if ! mv "$old_status_path" "$TASKSTATUSPATH"; then
+            mv "$TASKPATH" "$old_path"
+            return 1
+        fi
+        # Without this, git keeps the old name if only the case changes on macOS
+        git --literal-pathspecs -C "$TASK_DIR" rm -q --cached --ignore-unmatch \
+            "$old_path" "$old_status_path" || return 1
+    fi
 
-    update_field "$old_title" "title" "$new_title" "set"
-    commit "Update task title from '$old_title' to '$new_title'"
+    set_status_line 1 "Title" "$new_title" && \
+        touch_status "$new_title" && \
+        update_field "$old_title" "title" "$new_title" "set" && \
+        commit "Update task title from '$old_title' to '$new_title'"
 }
 
 task_update_status() {
     local title="$1"
     local new_status="$2"
-    get_paths "$title"
-    if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
-        exit 1
+
+    if [[ -z "$new_status" ]]; then
+        perror "Status cannot be empty."
+        return 1
     fi
 
-    if [[ "$new_status" = "$CLOSED_STATUS" ]]; then
-        mv "$TASKPATH" "${TASK_ARCHIVE_DIR}/${TASKPATH#$TASK_ACTIVE_DIR/}"
-        mv "$TASKSTATUSPATH" "${TASK_ARCHIVE_DIR}/${TASKSTATUSPATH#$TASK_ACTIVE_DIR/}"
+    set_task_paths "$title"
 
-        jq --arg title "$title" \
-            'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" \
-            > "$TASK_DIR/tasks.tmp.json" || \\
-            (perror "Failed to remove task from tasks.json" && exit 1)
+    if [[ "$new_status" == "$CLOSED_STATUS" ]]; then
+        task_update_status_closed "$title"
+        return
+    fi
 
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
-        commit "Close and archive task '$title'"
-    else
-        echo "$title\n$new_status\n$(date_iso8601)\n$(date_iso8601)" > "$TASKSTATUSPATH"
-
-        jq --arg title "$title" --arg new_status "$new_status" \
-            '(.[] | select(.title == $title) | .status) = $new_status' "$TASK_TASKS_JSON" \
-            > "$TASK_DIR/tasks.tmp.json" || \
-            (perror "Failed to update status in tasks.json" && exit 1)
-
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    set_status_line 2 "Status" "$new_status" && \
+        touch_status "$title" && \
+        update_field "$title" "status" "$new_status" "set" && \
         commit "Update task '$title' status to '$new_status'"
+}
+
+task_update_status_closed() {
+    # Close the current task, move it to the archive, and remove it from the indexes
+    local title="$1"
+    local archive_path="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_status_path="${archive_path%.md}.status"
+    local temp_dir
+
+    if [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; then
+        perror "An archived task '$title' already exists."
+        return 1
     fi
+
+    temp_dir=$(mktemp -d) || return 1
+
+    # Build the new indexes first, so that the task is not touched if that fails
+    if ! jq --arg title "$title" 'del(.[] | select(.title == $title))' \
+            "$TASK_TASKS_JSON" > "$temp_dir/tasks.json" || \
+        ! jq '[.[].tags[]] | unique | map({name: .})' \
+            "$temp_dir/tasks.json" > "$temp_dir/tags.json" || \
+        ! cp "$TASKSTATUSPATH" "$temp_dir/status"; then
+        perror "Failed to remove task '$title' from the index."
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    if ! { set_status_line 2 "Status" "$CLOSED_STATUS" && \
+        touch_status "$title" && \
+        mkdir -p "$(dirname "$archive_path")" && \
+        mv "$TASKPATH" "$archive_path" && \
+        mv "$TASKSTATUSPATH" "$archive_status_path"; }; then
+        perror "Failed to archive task '$title'."
+        if [[ ! -e "$TASKPATH" ]]; then
+            mv "$archive_path" "$TASKPATH"
+        fi
+        cp "$temp_dir/status" "$TASKSTATUSPATH"
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    if ! mv "$temp_dir/tasks.json" "$TASK_TASKS_JSON" || \
+        ! mv "$temp_dir/tags.json" "$TASK_TAGS_JSON"; then
+        perror "Failed to write the index. Run 'task sync' to rebuild it."
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    rm -r "$temp_dir"
+    commit "Close and archive task '$title'"
 }
 
 task_update_tags_add() {
-    local tags="$1"
+    local tags
     local title="$2"
 
-    csv_add 5 "$tags" "Tags"
-    update_field "$title" "tags" "$tags" "add"
-    commit "Add tags '$tags' to task '$title'"
+    tags=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 5 "$tags" "Tags" && \
+        touch_status "$title" && \
+        update_field "$title" "tags" "$tags" "add" && \
+        commit "Add tags '$tags' to task '$title'"
 }
 
 task_update_tags_remove() {
-    local tags="$1"
+    local tags
     local title="$2"
 
-    csv_remove 5 "$tags" "Tags"
-    update_field "$title" "tags" "$tags" "remove"
-    commit "Remove tags '$tags' from task '$title'"
+    tags=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 5 "$tags" "Tags" && \
+        touch_status "$title" && \
+        update_field "$title" "tags" "$tags" "remove" && \
+        commit "Remove tags '$tags' from task '$title'"
 }
 
 task_update_supertasks_add() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_add 6 "$tasks" "Supertasks"
-    update_field "$title" "supertasks" "$tasks" "add"
-    commit "Add supertasks '$tasks' to task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 6 "$tasks" "Supertasks" && \
+        touch_status "$title" && \
+        update_field "$title" "supertasks" "$tasks" "add" && \
+        commit "Add supertasks '$tasks' to task '$title'"
 }
 
 task_update_supertasks_remove() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_remove 6 "$tasks" "Supertasks"
-    update_field "$title" "supertasks" "$tasks" "remove"
-    commit "Remove supertasks '$tasks' from task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 6 "$tasks" "Supertasks" && \
+        touch_status "$title" && \
+        update_field "$title" "supertasks" "$tasks" "remove" && \
+        commit "Remove supertasks '$tasks' from task '$title'"
 }
 
 task_update_subtasks_add() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_add 7 "$tasks" "Subtasks"
-    update_field "$title" "subtasks" "$tasks" "add"
-    commit "Add subtasks '$tasks' to task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 7 "$tasks" "Subtasks" && \
+        touch_status "$title" && \
+        update_field "$title" "subtasks" "$tasks" "add" && \
+        commit "Add subtasks '$tasks' to task '$title'"
 }
 
 task_update_subtasks_remove() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_remove 7 "$tasks" "Subtasks"
-    update_field "$title" "subtasks" "$tasks" "remove"
-    commit "Remove subtasks '$tasks' from task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 7 "$tasks" "Subtasks" && \
+        touch_status "$title" && \
+        update_field "$title" "subtasks" "$tasks" "remove" && \
+        commit "Remove subtasks '$tasks' from task '$title'"
 }
 
 ##################
