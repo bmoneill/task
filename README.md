@@ -23,15 +23,17 @@ It is inspired by [pass](https://www.passwordstore.org/).
 
 ## Installation
 
-Clone the repo and somehow add `task.sh` to your PATH:
+Clone the repo and run `make install`:
 
 ```shell
 git clone https://github.com/bmoneill/task
 cd task
-cp config.def.mk config.mk
-# Edit config.mk
 sudo make install
 ```
+
+This installs `task` and its man page under `/usr/local`. To change the paths,
+copy `config.def.mk` to `config.mk` and edit it first. `sudo make uninstall`
+removes both files.
 
 ### Dependencies
 
@@ -45,17 +47,22 @@ sudo make install
 
 ### Filesystem
 
+Tasks are kept in a git repository at `~/.local/share/tasks`, or at `$TASK_DIR` if
+it is set:
+
 ```shell
 active/ # Directory for active tasks
-  a-m/ # Directory for tasks starting with 'a' to 'm'
-    a-task.md
-    a-task.status
-  n-z/ # Directory for tasks starting with 'n' to 'z'
-    other-task.md
-    other-task.status
-archived/ # Closed/completed tasks
-.tasks.json # gitignored task index
-.tags.json # gitignored index based on tags
+  a-m/ # Directory for tasks starting with 'a' to 'm', ignoring case
+    a_task.md
+    a_task.status
+  n-z/ # Directory for all other tasks
+    other_task.md
+    other_task.status
+archive/ # Closed/completed tasks
+  a-m/
+  n-z/
+.tasks.json # gitignored index of active tasks
+.tags.json # gitignored index of their tags
 ```
 
 ### Tasks
@@ -74,49 +81,63 @@ Supertasks: bigtask1,bigtask2
 Subtasks: smalltask1,smalltask2
 ```
 
+Both files are named after the title, with underscores instead of spaces. Titles
+cannot be blank, start with `-` or `.`, or contain `/` or a newline.
+
 Task statuses can be any string, but setting a task's status to
 "closed" will archive it, and it will no longer be visible using
 any command other than `task lsold`. Recommended statuses are "open",
 "in-progress", and "closed".
 
-A JSON index of tasks and tasks based on tags is generated locally on checkout
-and gitignored to avoid potential merge conflicts. This allows for quick lookups
-for large collections of tasks, and necessitates the use of `jq`.
+A JSON index of active tasks and their tags is generated locally and gitignored
+to avoid potential merge conflicts. This allows for quick lookups for large
+collections of tasks, and necessitates the use of `jq`. The index is updated by
+`task add`, `task rm`, and `task update`, and rebuilt on checkout by a git hook
+that `task init` installs.
+
+Git does not clone hooks, so run `task init` once after cloning a task repository.
+Git also does not run the hook for every command that changes files, so run
+`task sync` after `task git pull`.
 
 ## Commands
 
 ### Creating and Removing Tasks
 
-- `task add "Task Title" -t tag1,tag2 -S task1,task2 -s task3,task4`:
+- `task add "Task Title" [-t tag1,tag2] [-S task1,task2] [-s task3,task4]`:
   Add a new task with the specified title, tags, supertasks, and subtasks, and
-  opens the description in the default editor.
+  open the description in the default editor.
 - `task rm "Task Title"`: Delete a task.
 
 ### Listing Tasks
 
-- `task find -t <tags> -S [tasks] -s [tasks]`: Search for
-  tasks with tags, supertasks, and subtasks matching the given criteria.
-- `task grep "search term"`: Search for tasks with description containing the
-  term.
+- `task find [-t tag1,tag2] [-S task1,task2] [-s task3,task4]`: List active tasks
+  that have all of the given tags, supertasks, and subtasks. Without any, list all
+  active tasks.
+- `task grep "search term"`: Search the descriptions of active tasks for the term.
 - `task ls`: List all active tasks.
 - `task lsold`: List all archived tasks.
 - `task lstag <tag>`: List all active tasks with the specified tag.
-- `task lstags`: List all tags.
+- `task lstags`: List all tags of active tasks.
 - `task show "Task Title"`: Show the details of a task, including its description,
   status, tags, supertasks, and subtasks.
 
 ### Modifying Tasks
 
 - `task edit "Task Title"`: Edit the description of a task in the default editor.
-- `task update "Title" [Status] [-T "New Title"] [-t -a|-r tag1,tag2] [-S -a|-r bigtask1,bigtask2] [-s -a|-r smalltask1,smalltask2]`: Update the title, status, tags, supertasks, and subtasks of a task.
+- `task update "Title" [Status] [-T "New Title"] [-a|-r] [-t tag1,tag2] [-S bigtask1,bigtask2] [-s smalltask1,smalltask2]`:
+  Update the title, status, tags, supertasks, and subtasks of a task. `-t`, `-S`,
+  and `-s` require either `-a` to add the given items or `-r` to remove them.
 
 ### Miscellaneous
 
+- `task help`: List all commands and options.
 - `task init`: Initialize a new task repository. This should be run once before
-  using any other commands.
+  using any other commands, and once after cloning a task repository. It also
+  repairs a repository made by an older version.
 - `task git <git-args>`: Run a git command within the task repository.
-- `task sync`: Automatically run post-checkout. Update JSON database files. You
-  should not need to run this command manually.
+- `task sync`: Rebuild the JSON index. This is run automatically on checkout, but
+  should be run manually after `task git pull` or changing `.status` files by
+  hand.
 
 ## Bugs
 

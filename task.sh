@@ -2,7 +2,9 @@
 # task - A simple git-based task manager.
 # Dependencies: bash, git, jq
 # Copyright (c) 2026 Ben O'Neill <ben@oneill.sh>. All rights reserved.
-# Use of this source is goverend by the MIT license that can be found in the LICENSE file.
+# Use of this source is governed by the MIT license that can be found in the LICENSE file.
+
+set -u
 
 #####################
 ### CONFIGURATION ###
@@ -10,27 +12,27 @@
 
 ### Paths ###
 
-if [[ -z "$TASK_DIR" ]]; then
+if [[ -z "${TASK_DIR:-}" ]]; then
     # Repository path
     TASK_DIR="$HOME/.local/share/tasks"
 fi
 
-if [[ -z "$TASK_ACTIVE_DIR" ]]; then
+if [[ -z "${TASK_ACTIVE_DIR:-}" ]]; then
     # Active tasks directory
     TASK_ACTIVE_DIR="$TASK_DIR/active"
 fi
 
-if [[ -z "$TASK_ARCHIVE_DIR" ]]; then
+if [[ -z "${TASK_ARCHIVE_DIR:-}" ]]; then
     # Archived tasks directory
     TASK_ARCHIVE_DIR="$TASK_DIR/archive"
 fi
 
-if [[ -z "$TASK_TASKS_JSON" ]]; then
+if [[ -z "${TASK_TASKS_JSON:-}" ]]; then
     # Tasks JSON database
     TASK_TASKS_JSON="$TASK_DIR/.tasks.json"
 fi
 
-if [[ -z "$TASK_TAGS_JSON" ]]; then
+if [[ -z "${TASK_TAGS_JSON:-}" ]]; then
     # Tags JSON database
     TASK_TAGS_JSON="$TASK_DIR/.tags.json"
 fi
@@ -77,8 +79,13 @@ TASK_OP=""
 ### HELPERS ###
 ###############
 
+# jq function that turns a comma-separated list into an array, without whitespace around the items,
+# empty items, or duplicates
+JQ_ITEMS='def items: split(",") | map(gsub("^\\s+|\\s+$"; "")) |
+    reduce .[] as $item ([]; if $item == "" or index($item) then . else . + [$item] end);'
+
 add_to_db() {
-    # Add a task to the tasks.json database
+    # Add a task to the tasks.json database, replacing any entry with the same title
     local title="$1"
     local status="$2"
     local created_at="$3"
@@ -88,35 +95,36 @@ add_to_db() {
     local subtasks="$7"
 
     if [[ -z "$title" ]] || [[ -z "$status" ]] || [[ -z "$created_at" ]] || [[ -z "$updated_at" ]]; then
-        perror "Error: add_to_db requires title, status, created_at, and updated_at"
+        perror "add_to_db requires title, status, created_at, and updated_at"
         return 1
     fi
 
     if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_TASKS_JSON"
+        task_sync > /dev/null || return 1
     fi
 
-    jq -n --arg title "$title" --arg status "$status" --arg created_at "$created_at" --arg updated_at "$updated_at" --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '{
-        title: $title,
-        status: $status,
-        created_at: $created_at,
-        updated_at: $updated_at,
-        tags: ($tags | split(",") | map(select(length > 0))),
-        supertasks: ($supertasks | split(",") | map(select(length > 0))),
-        subtasks: ($subtasks | split(",") | map(select(length > 0)))
-    }' | jq -s '.[0] + .[1]' - "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    write_index --arg title "$title" --arg status "$status" --arg created_at "$created_at" --arg updated_at "$updated_at" --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" "$JQ_ITEMS"'
+        map(select(.title != $title)) + [{
+            title: $title,
+            status: $status,
+            created_at: $created_at,
+            updated_at: $updated_at,
+            tags: ($tags | items),
+            supertasks: ($supertasks | items),
+            subtasks: ($subtasks | items)
+        }]' "$TASK_TASKS_JSON"
 }
 
 commit() {
-    # Commit changes to the git repository with a message
+    # Commit changes to the git repository with a message, if there are any
     local message="$1"
 
     if [[ -z "$message" ]]; then
-        perror "Error: commit requires a message"
+        perror "commit requires a message"
         return 1
     fi
 
-    (cd "$TASK_DIR" && git add . && git commit -m "$message")
+    (cd "$TASK_DIR" && git add . && { git diff --cached --quiet || git commit -m "$message"; })
 }
 
 csv_add() {
@@ -124,32 +132,29 @@ csv_add() {
     local line_number="$1"
     local items_to_add="$2"
     local field_name="$3"
+    local current
 
     if [[ -z "$line_number" ]] || [[ -z "$items_to_add" ]] || [[ -z "$field_name" ]]; then
-        perror "Error: csv_add requires line_number, items_to_add, and field_name"
+        perror "csv_add requires line_number, items_to_add, and field_name"
         return 1
     fi
 
-    local temp_file="$TASK_DIR/current_csv.tmp"
+    current=$(sed -n "${line_number}s/^${field_name}://p" "$TASKSTATUSPATH")
+    set_status_line "$line_number" "$field_name" "$(csv_normalize "$current,$items_to_add")"
+}
 
-    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+csv_normalize() {
+    # Print a comma-separated list without surrounding whitespace, empty items, and duplicates
+    local list=""
+    local item
 
-    for item in $(echo "$items_to_add" | tr ',' '\n'); do
-        item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-
-        # Check if item already exists in the list
-        if ! grep -q "^${item}$" "$temp_file"; then
-            if [[ -s "$temp_file" ]]; then
-                echo -n "," >> "$temp_file"
-            fi
-            echo "$item" >> "$temp_file"
+    while read -r item; do
+        if [[ -n "$item" ]] && [[ ",$list," != *",$item,"* ]]; then
+            list="${list:+$list,}$item"
         fi
-    done
+    done < <(printf '%s\n' "$1" | tr ',' '\n')
 
-    # Use a different delimiter (|) and escape special characters in the replacement
-    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
-    rm "$temp_file"
+    printf '%s\n' "$list"
 }
 
 csv_remove() {
@@ -157,31 +162,25 @@ csv_remove() {
     local line_number="$1"
     local items_to_remove="$2"
     local field_name="$3"
+    local list=""
+    local current item
 
     if [[ -z "$line_number" ]] || [[ -z "$items_to_remove" ]] || [[ -z "$field_name" ]]; then
-        perror "Error: csv_remove requires line_number, items_to_remove, and field_name"
+        perror "csv_remove requires line_number, items_to_remove, and field_name"
         return 1
     fi
 
-    local temp_file="$TASK_DIR/current_csv.tmp"
+    current=$(sed -n "${line_number}s/^${field_name}://p" "$TASKSTATUSPATH")
+    items_to_remove=$(csv_normalize "$items_to_remove")
 
-    # Extract current value from the specified line, remove the field prefix
-    sed -n "${line_number}p" "$TASKSTATUSPATH" | sed 's/.*: //' | tr -d '\n' > "$temp_file"
+    # Keep the items that are not in the list of items to remove
+    while read -r item; do
+        if [[ ",$items_to_remove," != *",$item,"* ]]; then
+            list="${list:+$list,}$item"
+        fi
+    done < <(csv_normalize "$current" | tr ',' '\n')
 
-    # Remove items from the list
-    for item in $(echo "$items_to_remove" | tr ',' '\n'); do
-        item=$(echo "$item" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')  # trim whitespace
-        sed -i "s|${item}||g" "$temp_file"
-    done
-
-    # Clean up multiple commas and leading/trailing commas
-    sed -i 's/,,/,/g;s/^,//;s/,$//' "$temp_file"
-
-    # Use a different delimiter (|) and escape special characters in the replacement
-    local csv_content=$(cat "$temp_file" | sed 's/[&/\\]/\\&/g')
-    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${csv_content}|" "$TASKSTATUSPATH"
-
-    rm "$temp_file"
+    set_status_line "$line_number" "$field_name" "$list"
 }
 
 date_iso8601() {
@@ -190,27 +189,39 @@ date_iso8601() {
 }
 
 get_paths() {
-    title="$1"
+    # Set the formatted title and file paths for a given task title, exit if the title is not valid
+    local title="$1"
+    local dir="n-z"
+    local other_dir="a-m"
 
-    if [[ -z "$title" ]]; then
-        perror "Error: get_paths requires a title argument"
+    if [[ -z "${title//[[:space:]]/}" ]]; then
+        perror "Task title cannot be empty."
         exit 1
     fi
 
-    # get paths and formatted title for a given task title
-    TITLE_FORMATTED="${title// /_}"
-    if [[ $title == [a-m]* ]]; then
-        TASKPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.md"
-        TASKSTATUSPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.status"
-    else
-        TASKPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.md"
-        TASKSTATUSPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.status"
+    # Titles starting with '.' would be hidden files, which globs such as *.status skip
+    if [[ "$title" == [-.]* ]] || [[ "$title" == */* ]] || [[ "$title" == *$'\n'* ]]; then
+        perror "Invalid task title '$title': it cannot start with '-' or '.', or contain '/' or a newline."
+        exit 1
     fi
-}
 
-list_titles() {
-    # List all task titles from the active directory
-    find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+    # The letters are listed because what a range like [a-m] matches depends on the locale
+    if [[ "$title" == [abcdefghijklmABCDEFGHIJKLM]* ]]; then
+        dir="a-m"
+        other_dir="n-z"
+    fi
+
+    TITLE_FORMATTED="${title// /_}"
+
+    # Older versions filed some titles in the other directory, so use the file there if it exists.
+    # Compare names too, as -f finds 'Alpha' for 'alpha' if the filesystem ignores case.
+    local other_path="$TASK_ACTIVE_DIR/$other_dir/$TITLE_FORMATTED.md"
+    if [[ -f "$other_path" ]] && printf '%s\n' "$TASK_ACTIVE_DIR/$other_dir"/*.md | grep -Fqx -- "$other_path"; then
+        dir="$other_dir"
+    fi
+
+    TASKPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.md"
+    TASKSTATUSPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.status"
 }
 
 perror() {
@@ -228,22 +239,169 @@ _sed_inplace() {
         sed -i "$expr" "$file"
     else
         # BSD sed (macOS)
-        _sed_inplace "$TASKSTATUSPATH" "$expr" "$file"
+        sed -i '' "$expr" "$file"
+    fi
+}
+
+set_status_line() {
+    # Set the value of a field in the current task's status file
+    local line_number="$1"
+    local field_name="$2"
+    local value="$3"
+
+    if [[ "$value" == *$'\n'* ]]; then
+        perror "$field_name cannot contain a newline"
+        return 1
+    fi
+
+    if ! sed -n "${line_number}p" "$TASKSTATUSPATH" | grep -q "^${field_name}:"; then
+        perror "Line $line_number of '$TASKSTATUSPATH' is not '$field_name'"
+        return 1
+    fi
+
+    # Escape characters that are special in the replacement
+    value=$(printf '%s\n' "$value" | sed 's/[&|\\]/\\&/g')
+    _sed_inplace "$TASKSTATUSPATH" "${line_number}s|.*|${field_name}: ${value}|"
+}
+
+set_task_paths() {
+    # Set the paths for a task like get_paths, but exit if the task does not exist
+    local title="$1"
+    get_paths "$title"
+    if [[ ! -f "$TASKPATH" ]] || [[ ! -f "$TASKSTATUSPATH" ]]; then
+        perror "Task '$title' does not exist."
+        exit 1
+    fi
+
+    # Different titles can share a path ("a b" and "a_b"), but the index needs the exact one
+    if [[ "$(sed -n '1p' "$TASKSTATUSPATH")" != "Title: $title" ]]; then
+        perror "Task '$title' does not exist. '$TASKSTATUSPATH' has another title."
+        exit 1
     fi
 }
 
 task_getopts() {
     # Parse command-line options for add, update, and find commands
-    while getopts "t:s:S:ar" opt; do
+    # The first argument is the list of options the command accepts, in getopts format
+    local optstring="$1"
+    local opt
+    shift
+
+    while getopts ":$optstring" opt; do
         case $opt in
-            t) TASK_TITLE="$OPTARG" ;;
-            s) TASK_TAGS="$OPTARG" ;;
+            t) TASK_TAGS="$OPTARG" ;;
+            s) TASK_SUBTASKS="$OPTARG" ;;
             S) TASK_SUPERTASKS="$OPTARG" ;;
-            a) TASK_OP="add" ;;
-            r) TASK_OP="remove" ;;
-            *) echo "Invalid option: -$OPTARG" >&2 ;;
+            T) TASK_TITLE="$OPTARG" ;;
+            a|r)
+                if [[ -n "$TASK_OP" ]]; then
+                    perror "Only one of -a and -r can be given"
+                    exit 1
+                fi
+                if [[ "$opt" == "a" ]]; then
+                    TASK_OP="add"
+                else
+                    TASK_OP="remove"
+                fi
+                ;;
+            :) perror "Option -$OPTARG requires an argument"; exit 1 ;;
+            *) perror "Invalid option: -$OPTARG"; exit 1 ;;
         esac
     done
+
+    shift $((OPTIND - 1))
+    if [[ $# -gt 0 ]]; then
+        perror "Unexpected argument: $1"
+        exit 1
+    fi
+
+    # The status file is read by line number
+    if [[ "$TASK_TAGS$TASK_SUBTASKS$TASK_SUPERTASKS$TASK_TITLE" == *$'\n'* ]]; then
+        perror "Option values cannot contain newlines"
+        exit 1
+    fi
+}
+
+check_setup() {
+    # Exit with an error if something the given command depends on is missing
+    local command="$1"
+    local dep
+
+    for dep in git jq; do
+        if ! command -v "$dep" >/dev/null 2>&1; then
+            perror "$dep is not installed"
+            exit 1
+        fi
+    done
+
+    if [[ "$command" == "init" ]]; then
+        return
+    fi
+    if [[ ! -e "$TASK_DIR/.git" ]]; then
+        perror "No task repository at $TASK_DIR. Run 'task init' to create it."
+        exit 1
+    fi
+
+    # The indexes are gitignored, so a fresh clone does not have them
+    case "$command" in
+        add|find|ls|lstag|lstags|rm|update)
+            if [[ ! -f "$TASK_TASKS_JSON" ]] || [[ ! -f "$TASK_TAGS_JSON" ]]; then
+                perror "No task index at $TASK_DIR. Run 'task sync' to build it."
+                exit 1
+            fi
+            ;;
+    esac
+}
+
+require_arg() {
+    # Exit with an error if the argument a command needs is missing or empty
+    local name="$1"
+    local command="$2"
+    local value="${3:-}"
+
+    if [[ -z "$value" ]]; then
+        perror "$command requires a $name"
+        exit 1
+    fi
+
+    # Only add and update take anything else
+    if [[ $# -gt 3 ]] && [[ "$command" != "add" ]] && [[ "$command" != "update" ]]; then
+        perror "Unexpected argument: $4"
+        exit 1
+    fi
+}
+
+usage() {
+    # Print the list of commands and options
+    cat <<EOF
+Usage: task <command> [options]
+
+Commands:
+  add TITLE [options]              Add a new task and open it in the editor
+  edit TITLE                       Edit the description of a task
+  find [options]                   Search for tasks matching the given options
+  git [git-args...]                Run a git command in the task repository
+  grep TERM                        Search task descriptions for the term
+  help                             Show this help
+  init                             Initialize a new task repository
+  ls                               List all active tasks
+  lsold                            List all archived tasks
+  lstag TAG                        List all active tasks with the given tag
+  lstags                           List all tags
+  rm TITLE                         Delete a task
+  show TITLE                       Show the details of a task
+  sync                             Update JSON database files
+  update TITLE [STATUS] [options]  Update status, title, tags, or related tasks
+
+Options for add, find, and update:
+  -t tags                          Comma-separated tags
+  -s subtasks                      Comma-separated subtasks
+  -S supertasks                    Comma-separated supertasks
+
+Options for update:
+  -T title                         Set a new title
+  -a, -r                           Add or remove tags, subtasks, and supertasks
+EOF
 }
 
 
@@ -252,10 +410,9 @@ touch_status() {
     local title="$1"
     get_paths "$title"
     if [[ -f "$TASKSTATUSPATH" ]]; then
-        local timestamp=$(date_iso8601 | sed 's/[&/\\]/\\&/g')
-        _sed_inplace "$TASKSTATUSPATH" "4s|.*|Updated At: ${timestamp}|" "$TASKSTATUSPATH"
+        set_status_line 4 "Updated At" "$(date_iso8601)"
     else
-        echo "Status file for task '$title' does not exist."
+        perror "Status file for task '$title' does not exist."
         exit 1
     fi
 }
@@ -268,7 +425,7 @@ update_field() {
     local operation="$4"
 
     if [[ -z "$title" ]] || [[ -z "$field" ]] || [[ -z "$operation" ]]; then
-        echo "Error: update_field requires title, field, and operation" >&2
+        perror "update_field requires title, field, and operation"
         return 1
     fi
 
@@ -278,28 +435,54 @@ update_field() {
         set)
             if [[ "$field" == "status" ]] || [[ "$field" == "title" ]]; then
                 # Simple string field
-                jq_filter="(.[] | select(.title == \$title) | .$field) = \$value"
+                jq_filter='$value'
             else
-                echo "Error: 'set' operation only supported for status and title fields" >&2
+                perror "'set' operation only supported for status and title fields"
                 return 1
             fi
             ;;
         add)
-            # Array field: append items
-            jq_filter="(.[] | select(.title == \$title) | .$field) += (\$value | split(\",\") | map(select(length > 0)))"
+            # Array field: append items that are not in it yet
+            jq_filter='. + (($value | items) - .)'
             ;;
         remove)
             # Array field: remove items
-            jq_filter="(.[] | select(.title == \$title) | .$field) -= (\$value | split(\",\") | map(select(length > 0)))"
+            jq_filter='. - ($value | items)'
             ;;
         *)
-            echo "Error: operation must be 'set', 'add', or 'remove'" >&2
+            perror "operation must be 'set', 'add', or 'remove'"
             return 1
             ;;
     esac
 
-    jq --arg title "$title" --arg value "$value" "$jq_filter" "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json" && \
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    write_index --arg title "$title" --arg field "$field" --arg value "$value" "$JQ_ITEMS"'
+        if any(.[]; .title == $title) then
+            (.[] | select(.title == $title) | .[$field]) |= ('"$jq_filter"')
+        else
+            error("no task \"" + $title + "\" in the index, try running task sync")
+        end' "$TASK_TASKS_JSON"
+}
+
+write_index() {
+    # Replace tasks.json with the output of jq, run with the given arguments, and rebuild tags.json
+    # from it. Neither file is touched if jq fails.
+    local tasks_temp
+    local tags_temp
+
+    tasks_temp="$(mktemp)" || return 1
+    tags_temp="$(mktemp)" || { rm -f "$tasks_temp"; return 1; }
+
+    # With -e, jq also fails if there is no output, as with an empty input file
+    if jq -e "$@" > "$tasks_temp" &&
+        jq '[.[].tags[]] | unique | map({name: .})' "$tasks_temp" > "$tags_temp" &&
+        mv -f "$tasks_temp" "$TASK_TASKS_JSON" &&
+        mv -f "$tags_temp" "$TASK_TAGS_JSON"; then
+        return 0
+    fi
+
+    rm -f "$tasks_temp" "$tags_temp"
+    perror "Failed to update the task index"
+    return 1
 }
 
 ################
@@ -307,42 +490,53 @@ update_field() {
 ################
 
 task_init() {
-    git init "$TASK_DIR"
-
-    # Make sure the necessary directories and files exist
-    if [[ ! -d "$TASK_ACTIVE_DIR/a-m" ]]; then
-        mkdir -p "$TASK_ACTIVE_DIR/a-m"
-    fi
-    if [[ ! -d "$TASK_ACTIVE_DIR/n-z" ]]; then
-        mkdir -p "$TASK_ACTIVE_DIR/n-z"
-    fi
-    if [[ ! -d "$TASK_ARCHIVE_DIR/" ]]; then
-        mkdir -p "$TASK_ARCHIVE_DIR"
-    fi
-
-    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_TASKS_JSON"
-    fi
-    if [[ ! -f "$TASK_TAGS_JSON" ]]; then
-        echo "[]" > "$TASK_TAGS_JSON"
-    fi
-
-    if [[ ! -f "$TASK_DIR/.gitignore" ]]; then
-        echo "$(basename $TASK_TASKS_JSON)\n$(basename $TASK_TAGS_JSON)" > "$TASK_DIR/.gitignore"
-    fi
+    local gitignore="$TASK_DIR/.gitignore"
+    local hook="$TASK_DIR/.git/hooks/post-checkout"
+    local message="Task repository already initialized at $TASK_DIR"
+    local script
+    local file
 
     if [[ ! -d "$TASK_DIR/.git" ]]; then
-        (cd "$TASK_DIR" && git init)
-        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-        commit "Initialize repository"
-        echo "Initialized task repository at $TASK_DIR"
-    else
-        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-        echo "Task repository already initialized at $TASK_DIR"
+        git init "$TASK_DIR" || return 1
+        message="Initialized task repository at $TASK_DIR"
     fi
 
+    # Make sure the necessary directories exist
+    mkdir -p "$TASK_ACTIVE_DIR/a-m" "$TASK_ACTIVE_DIR/n-z" "$TASK_ARCHIVE_DIR" "$TASK_DIR/.git/hooks" || return 1
+
+    # Clean up after older versions, which wrote a literal \n here and left a temporary file behind
+    if [[ "$(cat "$gitignore" 2>/dev/null)" == '.tasks.json\n.tags.json' ]]; then
+        rm "$gitignore"
+    fi
+    rm -f "$TASK_DIR/tasks.tmp.json"
+
+    # Keep the JSON indexes out of git, unless they are outside of the repository anyway
+    touch "$gitignore"
+    for file in "$TASK_TASKS_JSON" "$TASK_TAGS_JSON"; do
+        if [[ "$file" != "$TASK_DIR"/* ]]; then
+            continue
+        fi
+        if ! grep -qxF "$(basename "$file")" "$gitignore"; then
+            # The last line may lack a newline
+            if [[ -n "$(tail -c 1 "$gitignore")" ]]; then
+                echo >> "$gitignore"
+            fi
+            basename "$file" >> "$gitignore"
+        fi
+        git -C "$TASK_DIR" rm -q -f --cached --ignore-unmatch "${file#"$TASK_DIR"/}" || return 1
+    done
+
+    # Install the hook, but leave one that the user wrote alone. git runs it at the top of the
+    # repository, where neither TASK_DIR nor a PATH with task in it can be relied on.
+    if [[ ! -f "$hook" ]] || grep -q -e '\\n\\ntask sync' -e '^# Written by task init' "$hook"; then
+        script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+        printf '#!/usr/bin/env bash\n# Written by task init, which will overwrite any changes\nTASK_DIR="$PWD" %q sync\n' "$script" > "$hook"
+        chmod +x "$hook"
+    fi
+
+    task_sync > /dev/null || return 1
+    commit "Initialize repository" || return 1
+    echo "$message"
 }
 
 task_add() {
@@ -350,52 +544,49 @@ task_add() {
     local tags="$2"
     local supertasks="$3"
     local subtasks="$4"
-    local time="$(date_iso8601)"
+    local time
+    time="$(date_iso8601)"
 
     get_paths "$title"
 
-    if [[ -f "$TASKPATH" ]]; then
+    if [[ -e "$TASKPATH" ]] || [[ -e "$TASKSTATUSPATH" ]]; then
         perror "Task '$title' already exists. Use 'task edit \"$title\"' to modify it."
         exit 1
     fi
 
     mkdir -p "$(dirname "$TASKPATH")"
 
-    echo "# $title" > "$TASKPATH"
-    echo "Title: $title
+    if ! {
+        echo "# $title" > "$TASKPATH" &&
+        echo "Title: $title
 Status: $DEFAULT_STATUS
 Created At: $time
 Updated At: $time
 Tags: $tags
 Supertasks: $supertasks
-Subtasks: $subtasks" > "$TASKSTATUSPATH"
-
-
-    add_to_db "$title" "open" "$time" "$time" "$tags" "$supertasks" "$subtasks"
-
-    $EDITOR $TASKPATH
-    commit "Add task '$title'"
-}
-
-task_refresh() {
-    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_DIR/tasks.json"
+Subtasks: $subtasks" > "$TASKSTATUSPATH" &&
+        add_to_db "$title" "$DEFAULT_STATUS" "$time" "$time" "$tags" "$supertasks" "$subtasks"
+    }; then
+        rm -f "$TASKPATH" "$TASKSTATUSPATH"
+        perror "Could not add task '$title'."
+        exit 1
     fi
 
-    for task_file in "$TASK_DIR"/active/*/*.md; do
-        add_to_db "$(basename "$task_file" .md | sed 's/_/ /')" "open" "$(date_iso8601)" "$(date_iso8601)" "" "" ""
-    done
+    # shellcheck disable=SC2086 # $EDITOR may contain arguments
+    $EDITOR "$TASKPATH"
+    commit "Add task '$title'"
 }
 
 task_edit() {
     local title="$1"
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
+        perror "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
         exit 1
     fi
 
-    $EDITOR $TASKPATH
+    # shellcheck disable=SC2086 # $EDITOR may contain arguments
+    $EDITOR "$TASKPATH"
     touch_status "$title"
     commit "Edit task '$title'"
 }
@@ -405,16 +596,35 @@ task_find() {
     local supertasks="$2"
     local subtasks="$3"
 
+    # A task matches if it has every given item; an empty filter matches all tasks
     jq -r --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '
+        def items: split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0));
         .[] | select(
-            (if $tags != "" then (.tags | index($tags)) else true end) and
-            (if $supertasks != "" then (.supertasks | index($supertasks)) else true end) and
-            (if $subtasks != "" then (.subtasks | index($subtasks)) else true end)
-        ) | .title' "$TASK_DIR/tasks.json"
+            (($tags | items) - .tags == []) and
+            (($supertasks | items) - .supertasks == []) and
+            (($subtasks | items) - .subtasks == [])
+        ) | .title' "$TASK_TASKS_JSON"
 }
 
 task_git() {
     cd "$TASK_DIR" && git "$@"
+}
+
+task_grep() {
+    local term="${1:-}"
+    local files=("$TASK_ACTIVE_DIR"/*/*.md)
+
+    if [[ -z "$term" ]]; then
+        perror "grep requires a search term"
+        return 1
+    fi
+
+    # The glob is left as is when there are no tasks, so nothing can match
+    if [[ ! -e "${files[0]}" ]]; then
+        return 1
+    fi
+
+    grep -H -e "$term" -- "${files[@]}"
 }
 
 task_ls() {
@@ -422,12 +632,37 @@ task_ls() {
 }
 
 task_lsold() {
-    cd "$TASK_ARCHIVE_DIR" && find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+    local file title
+
+    # git does not keep empty directories, so a clone may have no archive
+    if [[ ! -d "$TASK_ARCHIVE_DIR" ]]; then
+        return 0
+    fi
+
+    find "$TASK_ARCHIVE_DIR" -type f -name "*.md" | while IFS= read -r file; do
+        title=""
+        if [[ -f "${file%.md}.status" ]]; then
+            title="$(sed -n '1s/^Title: //p' "${file%.md}.status")"
+        fi
+
+        # Fall back to the file name if there is no title to read
+        if [[ -z "$title" ]]; then
+            title="$(basename "$file" .md)"
+            title="${title//_/ }"
+        fi
+        printf '%s\n' "$title"
+    done
 }
 
 task_lstag() {
-    local tag="$1"
-    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$TASK_DIR/tasks.json"
+    local tag="${1:-}"
+
+    if [[ -z "$tag" ]]; then
+        perror "lstag requires a tag"
+        return 1
+    fi
+
+    jq -r --arg tag "$tag" '.[] | select(.tags | index($tag)) | .title' "$TASK_TASKS_JSON"
 }
 
 task_lstags() {
@@ -436,17 +671,25 @@ task_lstags() {
 
 task_rm() {
     local title="$1"
+    local file_title
+
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
+        perror "Task '$title' does not exist."
         exit 1
     fi
 
-    rm "$TASKPATH"
-    rm "$TASKSTATUSPATH"
+    # Another title can map to the same file name, so check whose files these are
+    if [[ -f "$TASKSTATUSPATH" ]]; then
+        file_title="$(sed -n 's/^Title: //p' "$TASKSTATUSPATH" | head -n 1)"
+        if [[ -n "$file_title" ]] && [[ "$file_title" != "$title" ]]; then
+            perror "Task '$title' does not exist. Did you mean '$file_title'?"
+            exit 1
+        fi
+    fi
 
-    jq --arg title "$title" 'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" > "$TASK_DIR/tasks.tmp.json"
-    mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    write_index --arg title "$title" 'map(select(.title != $title))' "$TASK_TASKS_JSON" || exit 1
+    rm -f "$TASKPATH" "$TASKSTATUSPATH" || exit 1
 
     commit "Remove task '$title'"
 }
@@ -455,7 +698,7 @@ task_show() {
     local title="$1"
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
+        perror "Task '$title' does not exist."
         exit 1
     fi
 
@@ -467,85 +710,55 @@ task_sync() {
     # Synchronize the task database by rebuilding tasks.json and tags.json
     # This should be run automatically by the post-checkout git hook
     # and can be run manually if the JSON indexes become out-of-sync.
-    local tasks_temp="$task_dir/.tasks.tmp.json"
-    local tags_temp="$task_dir/.tags.tmp.json"
+    local entries_temp
+    local status_file
+    local entry
+    local task_count=0
 
     echo "Syncing task database..."
 
-    # Initialize empty arrays
-    echo "[]" > "$tasks_temp"
-    echo "[]" > "$tags_temp"
-
-    local task_count=0
-    local tag_set_file="$task_dir/.tag_set.tmp"
-    > "$tag_set_file"  # Clear the file
+    entries_temp="$(mktemp)" || return 1
 
     # Scan all .status files in active directories
-    for status_file in "$active_dir"/*/*.status; do
+    for status_file in "$TASK_ACTIVE_DIR"/*/*.status; do
         if [[ ! -f "$status_file" ]]; then
             continue
         fi
 
-        task_count=$((task_count + 1))
-        local task_dir_rel=$(dirname "$status_file")
-        local task_base=$(basename "$status_file" .status)
-        local md_file="$task_dir_rel/$task_base.md"
-
-        # Parse .status file
-        local title=$(sed -n '1p' "$status_file" | sed 's/^Title: //')
-        local status=$(sed -n '2p' "$status_file" | sed 's/^Status: //')
-        local created_at=$(sed -n '3p' "$status_file" | sed 's/^Created At: //')
-        local updated_at=$(sed -n '4p' "$status_file" | sed 's/^Updated At: //')
-        local tags=$(sed -n '5p' "$status_file" | sed 's/^Tags: //')
-        local supertasks=$(sed -n '6p' "$status_file" | sed 's/^Supertasks: //')
-        local subtasks=$(sed -n '7p' "$status_file" | sed 's/^Subtasks: //')
+        # Parse .status file, without output if it has no title
+        if ! entry="$(jq -Rn "$JQ_ITEMS"'
+            reduce (inputs | capture("^(?<key>[^:]+): ?(?<value>.*)$")) as $line ({}; .[$line.key] //= $line.value) |
+            select((.Title // "") != "") | {
+                title: .Title,
+                status: (.Status // ""),
+                created_at: (.["Created At"] // ""),
+                updated_at: (.["Updated At"] // ""),
+                tags: ((.Tags // "") | items),
+                supertasks: ((.Supertasks // "") | items),
+                subtasks: ((.Subtasks // "") | items)
+            }' "$status_file")"; then
+            rm -f "$entries_temp"
+            perror "Failed to read $status_file, task index not updated"
+            return 1
+        fi
 
         # Validate required fields
-        if [[ -z "$title" ]]; then
+        if [[ -z "$entry" ]]; then
             echo "  Warning: Task at $status_file has no title, skipping" >&2
             continue
         fi
 
-        # Add task to tasks.json
-        local task_entry=$(jq -n \
-            --arg title "$title" \
-            --arg status "$status" \
-            --arg created_at "$created_at" \
-            --arg updated_at "$updated_at" \
-            --arg tags "$tags" \
-            --arg supertasks "$supertasks" \
-            --arg subtasks "$subtasks" \
-            '{
-                title: $title,
-                status: $status,
-                created_at: $created_at,
-                updated_at: $updated_at,
-                tags: ($tags | split(",") | map(select(length > 0)) | map(gsub("^\\s+|\\s+$"; ""))),
-                supertasks: ($supertasks | split(",") | map(select(length > 0)) | map(gsub("^\\s+|\\s+$"; ""))),
-                subtasks: ($subtasks | split(",") | map(select(length > 0)) | map(gsub("^\\s+|\\s+$"; "")))
-            }')
-
-        jq ". += [$task_entry]" "$tasks_temp" > "$tasks_temp.swap" && mv "$tasks_temp.swap" "$tasks_temp"
-
-        # Collect unique tags
-        if [[ -n "$tags" ]]; then
-            echo "$tags" | tr ',' '\n' | sed 's/^[[:space:]]*//;s/[[:space:]]*$//' >> "$tag_set_file"
-        fi
-
+        echo "$entry" >> "$entries_temp"
+        task_count=$((task_count + 1))
         echo -n '.'
     done
 
-    # Build tags.json from collected tags
-    if [[ -f "$tag_set_file" ]]; then
-        sort -u "$tag_set_file" | jq -R '{name: .}' | jq -s '.' > "$tags_temp"
-        rm "$tag_set_file"
-    else
-        echo "[]" > "$tags_temp"
+    # Replace the old JSON files
+    if ! write_index -s '.' "$entries_temp"; then
+        rm -f "$entries_temp"
+        return 1
     fi
-
-    # Atomically replace the old JSON files
-    mv "$tasks_temp" "$TASK_TASKS_JSON"
-    mv "$tags_temp" "$TASK_TAGS_JSON"
+    rm -f "$entries_temp"
 
     echo "Synced $task_count tasks and updated JSON indexes."
 }
@@ -553,105 +766,187 @@ task_sync() {
 task_update_title() {
     local old_title="$1"
     local new_title="$2"
-    get_paths "$old_title"
-    if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$old_title' does not exist."
-        exit 1
+    local old_path old_status_path
+
+    set_task_paths "$old_title"
+    old_path="$TASKPATH"
+    old_status_path="$TASKSTATUSPATH"
+
+    # The files may already be the same if only the case or an underscore changes
+    get_paths "$new_title"
+    if [[ -e "$TASKPATH" && ! "$TASKPATH" -ef "$old_path" ]] || \
+        [[ -e "$TASKSTATUSPATH" && ! "$TASKSTATUSPATH" -ef "$old_status_path" ]]; then
+        perror "Task '$new_title' already exists."
+        return 1
     fi
 
-    local new_formatted=$(echo "$new_title" | sed 's/ /_/g')
-    mv "$TASKPATH" "${TASKPATH%/*}/${new_formatted}.md"
-    mv "$TASKSTATUSPATH" "${TASKSTATUSPATH%/*}/${new_formatted}.status"
+    if [[ "$TASKPATH" != "$old_path" ]]; then
+        if ! mkdir -p "$(dirname "$TASKPATH")" || ! mv "$old_path" "$TASKPATH"; then
+            return 1
+        fi
+        if ! mv "$old_status_path" "$TASKSTATUSPATH"; then
+            mv "$TASKPATH" "$old_path"
+            return 1
+        fi
+        # Without this, git keeps the old name if only the case changes on macOS
+        git --literal-pathspecs -C "$TASK_DIR" rm -q --cached --ignore-unmatch \
+            "$old_path" "$old_status_path" || return 1
+    fi
 
-    update_field "$old_title" "title" "$new_title" "set"
-    commit "Update task title from '$old_title' to '$new_title'"
+    set_status_line 1 "Title" "$new_title" && \
+        touch_status "$new_title" && \
+        update_field "$old_title" "title" "$new_title" "set" && \
+        commit "Update task title from '$old_title' to '$new_title'"
 }
 
 task_update_status() {
     local title="$1"
     local new_status="$2"
-    get_paths "$title"
-    if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
-        exit 1
+
+    if [[ -z "$new_status" ]]; then
+        perror "Status cannot be empty."
+        return 1
     fi
 
-    if [[ "$new_status" = "$CLOSED_STATUS" ]]; then
-        mv "$TASKPATH" "${TASK_ARCHIVE_DIR}/${TASKPATH#$TASK_ACTIVE_DIR/}"
-        mv "$TASKSTATUSPATH" "${TASK_ARCHIVE_DIR}/${TASKSTATUSPATH#$TASK_ACTIVE_DIR/}"
+    set_task_paths "$title"
 
-        jq --arg title "$title" \
-            'del(.[] | select(.title == $title))' "$TASK_TASKS_JSON" \
-            > "$TASK_DIR/tasks.tmp.json" || \\
-            (perror "Failed to remove task from tasks.json" && exit 1)
+    if [[ "$new_status" == "$CLOSED_STATUS" ]]; then
+        task_update_status_closed "$title"
+        return
+    fi
 
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
-        commit "Close and archive task '$title'"
-    else
-        echo "$title\n$new_status\n$(date_iso8601)\n$(date_iso8601)" > "$TASKSTATUSPATH"
-
-        jq --arg title "$title" --arg new_status "$new_status" \
-            '(.[] | select(.title == $title) | .status) = $new_status' "$TASK_TASKS_JSON" \
-            > "$TASK_DIR/tasks.tmp.json" || \
-            (perror "Failed to update status in tasks.json" && exit 1)
-
-        mv "$TASK_DIR/tasks.tmp.json" "$TASK_TASKS_JSON"
+    set_status_line 2 "Status" "$new_status" && \
+        touch_status "$title" && \
+        update_field "$title" "status" "$new_status" "set" && \
         commit "Update task '$title' status to '$new_status'"
+}
+
+task_update_status_closed() {
+    # Close the current task, move it to the archive, and remove it from the indexes
+    local title="$1"
+    local archive_path="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_status_path="${archive_path%.md}.status"
+    local temp_dir
+
+    if [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; then
+        perror "An archived task '$title' already exists."
+        return 1
     fi
+
+    temp_dir=$(mktemp -d) || return 1
+
+    # Build the new indexes first, so that the task is not touched if that fails
+    if ! jq --arg title "$title" 'del(.[] | select(.title == $title))' \
+            "$TASK_TASKS_JSON" > "$temp_dir/tasks.json" || \
+        ! jq '[.[].tags[]] | unique | map({name: .})' \
+            "$temp_dir/tasks.json" > "$temp_dir/tags.json" || \
+        ! cp "$TASKSTATUSPATH" "$temp_dir/status"; then
+        perror "Failed to remove task '$title' from the index."
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    if ! { set_status_line 2 "Status" "$CLOSED_STATUS" && \
+        touch_status "$title" && \
+        mkdir -p "$(dirname "$archive_path")" && \
+        mv "$TASKPATH" "$archive_path" && \
+        mv "$TASKSTATUSPATH" "$archive_status_path"; }; then
+        perror "Failed to archive task '$title'."
+        if [[ ! -e "$TASKPATH" ]]; then
+            mv "$archive_path" "$TASKPATH"
+        fi
+        cp "$temp_dir/status" "$TASKSTATUSPATH"
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    if ! mv "$temp_dir/tasks.json" "$TASK_TASKS_JSON" || \
+        ! mv "$temp_dir/tags.json" "$TASK_TAGS_JSON"; then
+        perror "Failed to write the index. Run 'task sync' to rebuild it."
+        rm -r "$temp_dir"
+        return 1
+    fi
+
+    rm -r "$temp_dir"
+    commit "Close and archive task '$title'"
 }
 
 task_update_tags_add() {
-    local tags="$1"
+    local tags
     local title="$2"
 
-    csv_add 5 "$tags" "Tags"
-    update_field "$title" "tags" "$tags" "add"
-    commit "Add tags '$tags' to task '$title'"
+    tags=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 5 "$tags" "Tags" && \
+        touch_status "$title" && \
+        update_field "$title" "tags" "$tags" "add" && \
+        commit "Add tags '$tags' to task '$title'"
 }
 
 task_update_tags_remove() {
-    local tags="$1"
+    local tags
     local title="$2"
 
-    csv_remove 5 "$tags" "Tags"
-    update_field "$title" "tags" "$tags" "remove"
-    commit "Remove tags '$tags' from task '$title'"
+    tags=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 5 "$tags" "Tags" && \
+        touch_status "$title" && \
+        update_field "$title" "tags" "$tags" "remove" && \
+        commit "Remove tags '$tags' from task '$title'"
 }
 
 task_update_supertasks_add() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_add 6 "$tasks" "Supertasks"
-    update_field "$title" "supertasks" "$tasks" "add"
-    commit "Add supertasks '$tasks' to task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 6 "$tasks" "Supertasks" && \
+        touch_status "$title" && \
+        update_field "$title" "supertasks" "$tasks" "add" && \
+        commit "Add supertasks '$tasks' to task '$title'"
 }
 
 task_update_supertasks_remove() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_remove 6 "$tasks" "Supertasks"
-    update_field "$title" "supertasks" "$tasks" "remove"
-    commit "Remove supertasks '$tasks' from task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 6 "$tasks" "Supertasks" && \
+        touch_status "$title" && \
+        update_field "$title" "supertasks" "$tasks" "remove" && \
+        commit "Remove supertasks '$tasks' from task '$title'"
 }
 
 task_update_subtasks_add() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_add 7 "$tasks" "Subtasks"
-    update_field "$title" "subtasks" "$tasks" "add"
-    commit "Add subtasks '$tasks' to task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_add 7 "$tasks" "Subtasks" && \
+        touch_status "$title" && \
+        update_field "$title" "subtasks" "$tasks" "add" && \
+        commit "Add subtasks '$tasks' to task '$title'"
 }
 
 task_update_subtasks_remove() {
-    local tasks="$1"
+    local tasks
     local title="$2"
 
-    csv_remove 7 "$tasks" "Subtasks"
-    update_field "$title" "subtasks" "$tasks" "remove"
-    commit "Remove subtasks '$tasks' from task '$title'"
+    tasks=$(csv_normalize "$1")
+    set_task_paths "$title"
+
+    csv_remove 7 "$tasks" "Subtasks" && \
+        touch_status "$title" && \
+        update_field "$title" "subtasks" "$tasks" "remove" && \
+        commit "Remove subtasks '$tasks' from task '$title'"
 }
 
 ##################
@@ -659,16 +954,37 @@ task_update_subtasks_remove() {
 ##################
 
 # Set default editor if $EDITOR is not set
-if [ -z "$EDITOR" ]; then
+if [ -z "${EDITOR:-}" ]; then
     EDITOR="$DEFAULT_EDITOR"
 fi
+
+# Check the command and its arguments
+case "${1:-}" in
+    add|edit|rm|show|update) require_arg "title" "$@" ;;
+    lstag) require_arg "tag" "$@" ;;
+    find|git|grep|init|ls|lsold|lstags|sync) ;;
+    help|-h|--help)
+        usage
+        exit 0
+        ;;
+    "")
+        usage >&2
+        exit 1
+        ;;
+    *)
+        perror "Unknown command '$1'. Run 'task help' for a list of commands."
+        exit 1
+        ;;
+esac
+
+check_setup "$1"
 
 case "$1" in
     add)
         shift
         title="$1"
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:" "$@"
         task_add "$title" "$TASK_TAGS" "$TASK_SUPERTASKS" "$TASK_SUBTASKS"
         ;;
     edit)
@@ -678,7 +994,7 @@ case "$1" in
         ;;
     find)
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:" "$@"
         task_find "$TASK_TAGS" "$TASK_SUPERTASKS" "$TASK_SUBTASKS"
         ;;
     git)
@@ -687,7 +1003,7 @@ case "$1" in
         ;;
     grep)
         shift
-        grep "$1" "$TASK_DIR/active/*/*.md"
+        task_grep "$@"
         ;;
     init)
         task_init
@@ -709,30 +1025,44 @@ case "$1" in
         shift
         title="$1"
         shift
-        task_getopts "$@"
-        if [[ "$TASK_OP" == "add" ]]; then
-            if [[ -n "$TASK_TAGS" ]]; then
-                task_update_tags_add "$TASK_TAGS" "$title"
-            fi
-            if [[ -n "$TASK_SUPERTASKS" ]]; then
-                task_update_supertasks_add "$TASK_SUPERTASKS" "$title"
-            fi
-            if [[ -n "$TASK_SUBTASKS" ]]; then
-                task_update_subtasks_add "$TASK_SUBTASKS" "$title"
-            fi
-        elif [[ "$TASK_OP" == "remove" ]]; then
-            if [[ -n "$TASK_TAGS" ]]; then
-                task_update_tags_remove "$TASK_TAGS" "$title"
-            fi
-            if [[ -n "$TASK_SUPERTASKS" ]]; then
-                task_update_supertasks_remove "$TASK_SUPERTASKS" "$title"
-            fi
-            if [[ -n "$TASK_SUBTASKS" ]]; then
-                task_update_subtasks_remove "$TASK_SUBTASKS" "$title"
-            fi
-        else
-            perror "Error: update requires -a (add) or -r (remove) operation flag"
+        status=""
+        if [[ $# -gt 0 ]] && [[ "$1" != -* ]]; then
+            status="$1"
+            shift
+        fi
+        task_getopts "t:s:S:T:ar" "$@"
+
+        if [[ "$status" == *$'\n'* ]]; then
+            perror "The status cannot contain newlines"
             exit 1
+        fi
+
+        if [[ -n "$TASK_TAGS$TASK_SUPERTASKS$TASK_SUBTASKS" ]]; then
+            if [[ -z "$TASK_OP" ]]; then
+                perror "update requires -a (add) or -r (remove) with -t, -s, and -S"
+                exit 1
+            fi
+        elif [[ -z "$TASK_TITLE$status" ]]; then
+            perror "update requires a status, -T, -t, -s, or -S"
+            exit 1
+        fi
+
+        # Stop at the first failure. The status goes last, as closing a task archives it.
+        if [[ -n "$TASK_TAGS" ]]; then
+            "task_update_tags_$TASK_OP" "$TASK_TAGS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_SUPERTASKS" ]]; then
+            "task_update_supertasks_$TASK_OP" "$TASK_SUPERTASKS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_SUBTASKS" ]]; then
+            "task_update_subtasks_$TASK_OP" "$TASK_SUBTASKS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_TITLE" ]]; then
+            task_update_title "$title" "$TASK_TITLE" || exit 1
+            title="$TASK_TITLE"
+        fi
+        if [[ -n "$status" ]]; then
+            task_update_status "$title" "$status" || exit 1
         fi
         ;;
     rm)
@@ -748,6 +1078,4 @@ case "$1" in
     sync)
         task_sync
         ;;
-    *)
-        echo "Usage: task <command> [options]"
 esac
