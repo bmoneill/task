@@ -234,16 +234,38 @@ _sed_inplace() {
 
 task_getopts() {
     # Parse command-line options for add, update, and find commands
-    while getopts "t:s:S:ar" opt; do
+    # The first argument is the list of options the command accepts, in getopts format
+    local optstring="$1"
+    local opt
+    shift
+
+    while getopts ":$optstring" opt; do
         case $opt in
-            t) TASK_TITLE="$OPTARG" ;;
-            s) TASK_TAGS="$OPTARG" ;;
+            t) TASK_TAGS="$OPTARG" ;;
+            s) TASK_SUBTASKS="$OPTARG" ;;
             S) TASK_SUPERTASKS="$OPTARG" ;;
-            a) TASK_OP="add" ;;
-            r) TASK_OP="remove" ;;
-            *) echo "Invalid option: -$OPTARG" >&2 ;;
+            T) TASK_TITLE="$OPTARG" ;;
+            a|r)
+                if [[ -n "$TASK_OP" ]]; then
+                    perror "Only one of -a and -r can be given"
+                    exit 1
+                fi
+                if [[ "$opt" == "a" ]]; then
+                    TASK_OP="add"
+                else
+                    TASK_OP="remove"
+                fi
+                ;;
+            :) perror "Option -$OPTARG requires an argument"; exit 1 ;;
+            *) perror "Invalid option: -$OPTARG"; exit 1 ;;
         esac
     done
+
+    shift $((OPTIND - 1))
+    if [[ $# -gt 0 ]]; then
+        perror "Unexpected argument: $1"
+        exit 1
+    fi
 }
 
 
@@ -668,7 +690,7 @@ case "$1" in
         shift
         title="$1"
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:" "$@"
         task_add "$title" "$TASK_TAGS" "$TASK_SUPERTASKS" "$TASK_SUBTASKS"
         ;;
     edit)
@@ -678,7 +700,7 @@ case "$1" in
         ;;
     find)
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:" "$@"
         task_find "$TASK_TAGS" "$TASK_SUPERTASKS" "$TASK_SUBTASKS"
         ;;
     git)
@@ -709,7 +731,7 @@ case "$1" in
         shift
         title="$1"
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:T:ar" "$@"
         if [[ "$TASK_OP" == "add" ]]; then
             if [[ -n "$TASK_TAGS" ]]; then
                 task_update_tags_add "$TASK_TAGS" "$title"
