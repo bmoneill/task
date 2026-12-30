@@ -228,7 +228,7 @@ _sed_inplace() {
         sed -i "$expr" "$file"
     else
         # BSD sed (macOS)
-        _sed_inplace "$TASKSTATUSPATH" "$expr" "$file"
+        sed -i '' "$expr" "$file"
     fi
 }
 
