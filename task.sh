@@ -2,7 +2,9 @@
 # task - A simple git-based task manager.
 # Dependencies: bash, git, jq
 # Copyright (c) 2026 Ben O'Neill <ben@oneill.sh>. All rights reserved.
-# Use of this source is goverend by the MIT license that can be found in the LICENSE file.
+# Use of this source is governed by the MIT license that can be found in the LICENSE file.
+
+set -u
 
 #####################
 ### CONFIGURATION ###
@@ -10,27 +12,27 @@
 
 ### Paths ###
 
-if [[ -z "$TASK_DIR" ]]; then
+if [[ -z "${TASK_DIR:-}" ]]; then
     # Repository path
     TASK_DIR="$HOME/.local/share/tasks"
 fi
 
-if [[ -z "$TASK_ACTIVE_DIR" ]]; then
+if [[ -z "${TASK_ACTIVE_DIR:-}" ]]; then
     # Active tasks directory
     TASK_ACTIVE_DIR="$TASK_DIR/active"
 fi
 
-if [[ -z "$TASK_ARCHIVE_DIR" ]]; then
+if [[ -z "${TASK_ARCHIVE_DIR:-}" ]]; then
     # Archived tasks directory
     TASK_ARCHIVE_DIR="$TASK_DIR/archive"
 fi
 
-if [[ -z "$TASK_TASKS_JSON" ]]; then
+if [[ -z "${TASK_TASKS_JSON:-}" ]]; then
     # Tasks JSON database
     TASK_TASKS_JSON="$TASK_DIR/.tasks.json"
 fi
 
-if [[ -z "$TASK_TAGS_JSON" ]]; then
+if [[ -z "${TASK_TAGS_JSON:-}" ]]; then
     # Tags JSON database
     TASK_TAGS_JSON="$TASK_DIR/.tags.json"
 fi
@@ -280,16 +282,126 @@ set_task_paths() {
 
 task_getopts() {
     # Parse command-line options for add, update, and find commands
-    while getopts "t:s:S:ar" opt; do
+    # The first argument is the list of options the command accepts, in getopts format
+    local optstring="$1"
+    local opt
+    shift
+
+    while getopts ":$optstring" opt; do
         case $opt in
-            t) TASK_TITLE="$OPTARG" ;;
-            s) TASK_TAGS="$OPTARG" ;;
+            t) TASK_TAGS="$OPTARG" ;;
+            s) TASK_SUBTASKS="$OPTARG" ;;
             S) TASK_SUPERTASKS="$OPTARG" ;;
-            a) TASK_OP="add" ;;
-            r) TASK_OP="remove" ;;
-            *) echo "Invalid option: -$OPTARG" >&2 ;;
+            T) TASK_TITLE="$OPTARG" ;;
+            a|r)
+                if [[ -n "$TASK_OP" ]]; then
+                    perror "Only one of -a and -r can be given"
+                    exit 1
+                fi
+                if [[ "$opt" == "a" ]]; then
+                    TASK_OP="add"
+                else
+                    TASK_OP="remove"
+                fi
+                ;;
+            :) perror "Option -$OPTARG requires an argument"; exit 1 ;;
+            *) perror "Invalid option: -$OPTARG"; exit 1 ;;
         esac
     done
+
+    shift $((OPTIND - 1))
+    if [[ $# -gt 0 ]]; then
+        perror "Unexpected argument: $1"
+        exit 1
+    fi
+
+    # The status file is read by line number
+    if [[ "$TASK_TAGS$TASK_SUBTASKS$TASK_SUPERTASKS$TASK_TITLE" == *$'\n'* ]]; then
+        perror "Option values cannot contain newlines"
+        exit 1
+    fi
+}
+
+check_setup() {
+    # Exit with an error if something the given command depends on is missing
+    local command="$1"
+    local dep
+
+    for dep in git jq; do
+        if ! command -v "$dep" >/dev/null 2>&1; then
+            perror "$dep is not installed"
+            exit 1
+        fi
+    done
+
+    if [[ "$command" == "init" ]]; then
+        return
+    fi
+    if [[ ! -e "$TASK_DIR/.git" ]]; then
+        perror "No task repository at $TASK_DIR. Run 'task init' to create it."
+        exit 1
+    fi
+
+    # The indexes are gitignored, so a fresh clone does not have them
+    case "$command" in
+        add|find|ls|lstag|lstags|rm|update)
+            if [[ ! -f "$TASK_TASKS_JSON" ]] || [[ ! -f "$TASK_TAGS_JSON" ]]; then
+                perror "No task index at $TASK_DIR. Run 'task sync' to build it."
+                exit 1
+            fi
+            ;;
+    esac
+}
+
+require_arg() {
+    # Exit with an error if the argument a command needs is missing or empty
+    local name="$1"
+    local command="$2"
+    local value="${3:-}"
+
+    if [[ -z "$value" ]]; then
+        perror "$command requires a $name"
+        exit 1
+    fi
+
+    # Only add and update take anything else
+    if [[ $# -gt 3 ]] && [[ "$command" != "add" ]] && [[ "$command" != "update" ]]; then
+        perror "Unexpected argument: $4"
+        exit 1
+    fi
+}
+
+usage() {
+    # Print the list of commands and options
+    cat <<EOF
+Usage: task <command> [options]
+
+Commands:
+  add TITLE [options]              Add a new task and open it in the editor
+  edit TITLE                       Edit the description of a task
+  find [options]                   Search for tasks matching the given options
+  git [git-args...]                Run a git command in the task repository
+  grep TERM                        Search task descriptions for the term
+  help                             Show this help
+  init                             Initialize a new task repository
+  ls                               List all active tasks
+  lsold                            List all archived tasks
+  lstag TAG                        List all active tasks with the given tag
+  lstags                           List all tags
+  rm TITLE                         Delete a task
+  show TITLE                       Show the details of a task
+  sync                             Update JSON database files
+  update TITLE [STATUS] [options]  Update status, title, tags, or related tasks
+
+Options for add, find, and update:
+  -t tags                          Comma-separated tags
+  -s subtasks                      Comma-separated subtasks
+  -S supertasks                    Comma-separated supertasks
+
+Options for update:
+  -T title                         Set a new title
+  -a, -r                           Add or remove tags, subtasks, and supertasks
+EOF
 }
 
 
@@ -842,16 +954,37 @@ task_update_subtasks_remove() {
 ##################
 
 # Set default editor if $EDITOR is not set
-if [ -z "$EDITOR" ]; then
+if [ -z "${EDITOR:-}" ]; then
     EDITOR="$DEFAULT_EDITOR"
 fi
+
+# Check the command and its arguments
+case "${1:-}" in
+    add|edit|rm|show|update) require_arg "title" "$@" ;;
+    lstag) require_arg "tag" "$@" ;;
+    find|git|grep|init|ls|lsold|lstags|sync) ;;
+    help|-h|--help)
+        usage
+        exit 0
+        ;;
+    "")
+        usage >&2
+        exit 1
+        ;;
+    *)
+        perror "Unknown command '$1'. Run 'task help' for a list of commands."
+        exit 1
+        ;;
+esac
+
+check_setup "$1"
 
 case "$1" in
     add)
         shift
         title="$1"
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:" "$@"
         task_add "$title" "$TASK_TAGS" "$TASK_SUPERTASKS" "$TASK_SUBTASKS"
         ;;
     edit)
@@ -861,7 +994,7 @@ case "$1" in
         ;;
     find)
         shift
-        task_getopts "$@"
+        task_getopts "t:s:S:" "$@"
         task_find "$TASK_TAGS" "$TASK_SUPERTASKS" "$TASK_SUBTASKS"
         ;;
     git)
@@ -892,30 +1025,44 @@ case "$1" in
         shift
         title="$1"
         shift
-        task_getopts "$@"
-        if [[ "$TASK_OP" == "add" ]]; then
-            if [[ -n "$TASK_TAGS" ]]; then
-                task_update_tags_add "$TASK_TAGS" "$title"
-            fi
-            if [[ -n "$TASK_SUPERTASKS" ]]; then
-                task_update_supertasks_add "$TASK_SUPERTASKS" "$title"
-            fi
-            if [[ -n "$TASK_SUBTASKS" ]]; then
-                task_update_subtasks_add "$TASK_SUBTASKS" "$title"
-            fi
-        elif [[ "$TASK_OP" == "remove" ]]; then
-            if [[ -n "$TASK_TAGS" ]]; then
-                task_update_tags_remove "$TASK_TAGS" "$title"
-            fi
-            if [[ -n "$TASK_SUPERTASKS" ]]; then
-                task_update_supertasks_remove "$TASK_SUPERTASKS" "$title"
-            fi
-            if [[ -n "$TASK_SUBTASKS" ]]; then
-                task_update_subtasks_remove "$TASK_SUBTASKS" "$title"
-            fi
-        else
-            perror "Error: update requires -a (add) or -r (remove) operation flag"
+        status=""
+        if [[ $# -gt 0 ]] && [[ "$1" != -* ]]; then
+            status="$1"
+            shift
+        fi
+        task_getopts "t:s:S:T:ar" "$@"
+
+        if [[ "$status" == *$'\n'* ]]; then
+            perror "The status cannot contain newlines"
             exit 1
+        fi
+
+        if [[ -n "$TASK_TAGS$TASK_SUPERTASKS$TASK_SUBTASKS" ]]; then
+            if [[ -z "$TASK_OP" ]]; then
+                perror "update requires -a (add) or -r (remove) with -t, -s, and -S"
+                exit 1
+            fi
+        elif [[ -z "$TASK_TITLE$status" ]]; then
+            perror "update requires a status, -T, -t, -s, or -S"
+            exit 1
+        fi
+
+        # Stop at the first failure. The status goes last, as closing a task archives it.
+        if [[ -n "$TASK_TAGS" ]]; then
+            "task_update_tags_$TASK_OP" "$TASK_TAGS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_SUPERTASKS" ]]; then
+            "task_update_supertasks_$TASK_OP" "$TASK_SUPERTASKS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_SUBTASKS" ]]; then
+            "task_update_subtasks_$TASK_OP" "$TASK_SUBTASKS" "$title" || exit 1
+        fi
+        if [[ -n "$TASK_TITLE" ]]; then
+            task_update_title "$title" "$TASK_TITLE" || exit 1
+            title="$TASK_TITLE"
+        fi
+        if [[ -n "$status" ]]; then
+            task_update_status "$title" "$status" || exit 1
         fi
         ;;
     rm)
@@ -931,6 +1078,4 @@ case "$1" in
     sync)
         task_sync
         ;;
-    *)
-        echo "Usage: task <command> [options]"
 esac
