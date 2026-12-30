@@ -1,6 +1,10 @@
 .POSIX:
 
-include config.mk
+# defaults, overridden by config.mk if it exists
+include config.def.mk
+-include config.mk
+
+all:
 
 install:
 	mkdir -p $(DESTDIR)$(PREFIX)/bin
@@ -14,4 +18,4 @@ uninstall:
 	rm -f $(DESTDIR)$(PREFIX)/bin/task
 	rm -f $(DESTDIR)$(MANPREFIX)/man1/task.1
 
-.PHONY: install uninstall
+.PHONY: all install uninstall
