@@ -187,27 +187,39 @@ date_iso8601() {
 }
 
 get_paths() {
-    title="$1"
+    # Set the formatted title and file paths for a given task title, exit if the title is not valid
+    local title="$1"
+    local dir="n-z"
+    local other_dir="a-m"
 
-    if [[ -z "$title" ]]; then
-        perror "Error: get_paths requires a title argument"
+    if [[ -z "${title//[[:space:]]/}" ]]; then
+        perror "Task title cannot be empty."
         exit 1
     fi
 
-    # get paths and formatted title for a given task title
-    TITLE_FORMATTED="${title// /_}"
-    if [[ $title == [a-m]* ]]; then
-        TASKPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.md"
-        TASKSTATUSPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.status"
-    else
-        TASKPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.md"
-        TASKSTATUSPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.status"
+    # Titles starting with '.' would be hidden files, which globs such as *.status skip
+    if [[ "$title" == [-.]* ]] || [[ "$title" == */* ]] || [[ "$title" == *$'\n'* ]]; then
+        perror "Invalid task title '$title': it cannot start with '-' or '.', or contain '/' or a newline."
+        exit 1
     fi
-}
 
-list_titles() {
-    # List all task titles from the active directory
-    find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+    # The letters are listed because what a range like [a-m] matches depends on the locale
+    if [[ "$title" == [abcdefghijklmABCDEFGHIJKLM]* ]]; then
+        dir="a-m"
+        other_dir="n-z"
+    fi
+
+    TITLE_FORMATTED="${title// /_}"
+
+    # Older versions filed some titles in the other directory, so use the file there if it exists.
+    # Compare names too, as -f finds 'Alpha' for 'alpha' if the filesystem ignores case.
+    local other_path="$TASK_ACTIVE_DIR/$other_dir/$TITLE_FORMATTED.md"
+    if [[ -f "$other_path" ]] && printf '%s\n' "$TASK_ACTIVE_DIR/$other_dir"/*.md | grep -Fqx -- "$other_path"; then
+        dir="$other_dir"
+    fi
+
+    TASKPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.md"
+    TASKSTATUSPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.status"
 }
 
 perror() {
@@ -420,30 +432,36 @@ task_add() {
     local tags="$2"
     local supertasks="$3"
     local subtasks="$4"
-    local time="$(date_iso8601)"
+    local time
+    time="$(date_iso8601)"
 
     get_paths "$title"
 
-    if [[ -f "$TASKPATH" ]]; then
+    if [[ -e "$TASKPATH" ]] || [[ -e "$TASKSTATUSPATH" ]]; then
         perror "Task '$title' already exists. Use 'task edit \"$title\"' to modify it."
         exit 1
     fi
 
     mkdir -p "$(dirname "$TASKPATH")"
 
-    echo "# $title" > "$TASKPATH"
-    echo "Title: $title
+    if ! {
+        echo "# $title" > "$TASKPATH" &&
+        echo "Title: $title
 Status: $DEFAULT_STATUS
 Created At: $time
 Updated At: $time
 Tags: $tags
 Supertasks: $supertasks
-Subtasks: $subtasks" > "$TASKSTATUSPATH"
+Subtasks: $subtasks" > "$TASKSTATUSPATH" &&
+        add_to_db "$title" "$DEFAULT_STATUS" "$time" "$time" "$tags" "$supertasks" "$subtasks"
+    }; then
+        rm -f "$TASKPATH" "$TASKSTATUSPATH"
+        perror "Could not add task '$title'."
+        exit 1
+    fi
 
-
-    add_to_db "$title" "open" "$time" "$time" "$tags" "$supertasks" "$subtasks"
-
-    $EDITOR $TASKPATH
+    # shellcheck disable=SC2086 # $EDITOR may contain arguments
+    $EDITOR "$TASKPATH"
     commit "Add task '$title'"
 }
 
@@ -451,11 +469,12 @@ task_edit() {
     local title="$1"
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
+        perror "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
         exit 1
     fi
 
-    $EDITOR $TASKPATH
+    # shellcheck disable=SC2086 # $EDITOR may contain arguments
+    $EDITOR "$TASKPATH"
     touch_status "$title"
     commit "Edit task '$title'"
 }
@@ -567,7 +586,7 @@ task_show() {
     local title="$1"
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
+        perror "Task '$title' does not exist."
         exit 1
     fi
 
