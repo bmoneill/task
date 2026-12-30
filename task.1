@@ -1,27 +1,29 @@
-.TH TASK 1 "May 2026" "task" "User Commands"
+.TH TASK 1 "2026-12-30" "task" "User Commands"
 .SH SYNOPSIS
 .B task
-[command] [options]
+command [options]
 
 .SH DESCRIPTION
 This is a Git-based task manager.
 
 .SH COMMANDS - CREATING AND REMOVING TASKS
 .TP
-.B add [TITLE] [-t tags] [-s subtasks] [-S supertasks]
+.B add TITLE [-t tags] [-s subtasks] [-S supertasks]
 Adds a new task with the given title, tags, supertasks, and subtasks.
 The task is then opened in the default editor.
+The title cannot be blank, start with \- or ., or contain / or a newline.
 .TP
-.B rm [TITLE]
+.B rm TITLE
 Removes the task with the given title.
 
 .SH COMMANDS - FINDING AND LISTING TASKS
 .TP
 .B find [-t tags] [-s subtasks] [-S supertasks]
-Search for tasks with tags, supertasks, or subtasks matching the given criteria.
+List active tasks that have all of the given tags, supertasks, and subtasks.
+Without any, list all active tasks.
 .TP
-.B grep [TERM]
-Search for tasks with description containing the given term.
+.B grep TERM
+Search the descriptions of active tasks for the given term.
 .TP
 .B ls
 List all active tasks.
@@ -29,34 +31,46 @@ List all active tasks.
 .B lsold
 List all archived (completed) tasks.
 .TP
-.B lstag [TAG]
+.B lstag TAG
 List all active tasks with the given tag.
 .TP
 .B lstags
-List all tags.
+List all tags of active tasks.
 .TP
-.B show [TITLE]
+.B show TITLE
 Show the details of the task with the given title.
 
 .SH COMMANDS - MODIFYING TASKS
 .TP
-.B edit [TITLE]
+.B edit TITLE
 Open the task with the given title in the default editor.
 .TP
-.B update [TITLE] [STATUS] [-T title] [-a|-r] [-t tags] [-s subtasks] [-S supertasks]
-Update the task with the given title, changing its status, title, tags, supertasks, and subtasks as specified.
--a and -r specify if the given tags, supertasks, and subtasks should be added to or removed from the task.
+.B update TITLE [STATUS] [-T title] [-a|-r] [-t tags] [-s subtasks] [-S supertasks]
+Update the task with the given title, changing its status, title, tags,
+supertasks, and subtasks as specified.
+\-t, \-s, and \-S require either \-a to add the given items or \-r to remove them.
+Setting the status to "closed" archives the task.
 
-.SH COMMANDS- MISCELLANEOUS
+.SH COMMANDS - MISCELLANEOUS
+.TP
+.B help
+List all commands and options.
 .TP
 .B init
-Initialize a new task repository in the default directory.
+Initialize a new task repository in $TASK_DIR, or \(ti/.local/share/tasks if it
+is not set.
+This should be run once before using any other commands, and once after cloning
+a task repository.
+It also repairs a repository made by an older version.
 .TP
 .B git [git-args...]
 Run the given git command in the task repository.
 .TP
 .B sync
-Update JSON database files. This should not need to be run manually.
+Rebuild the JSON index of active tasks.
+This is run automatically on checkout, but should be run manually after
+.B task git pull
+or changing .status files by hand.
 .SH AUTHOR
 Written by Ben O'Neill <ben@oneill.sh>.
 .SH BUGS
