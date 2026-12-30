@@ -68,8 +68,10 @@ Run the given git command in the task repository.
 .TP
 .B sync
 Rebuild the JSON index of active tasks.
-This is run automatically on checkout, but should be run manually after
-.B task git pull
+This is run automatically on checkout and by
+.BR "task git" ,
+but should be run manually after plain
+.B git pull
 or changing .status files by hand.
 .SH AUTHOR
 Written by Ben O'Neill <ben@oneill.sh>.

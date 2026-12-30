@@ -224,6 +224,12 @@ get_paths() {
     TASKSTATUSPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.status"
 }
 
+git_state() {
+    # Print the current commit and the changed files, to tell if a git command changed any tasks
+    git -C "$TASK_DIR" rev-parse -q --verify HEAD
+    git -C "$TASK_DIR" status --porcelain
+}
+
 perror() {
     # Print an error message to stderr
     local message="$1"
@@ -607,7 +613,18 @@ task_find() {
 }
 
 task_git() {
-    cd "$TASK_DIR" && git "$@"
+    local before
+    local exit_status
+
+    before="$(git_state)"
+    (cd "$TASK_DIR" && git "$@")
+    exit_status=$?
+
+    # The post-checkout hook does not run for every command that changes files, such as pull and reset
+    if [[ "$(git_state)" != "$before" ]]; then
+        task_sync > /dev/null || return 1
+    fi
+    return "$exit_status"
 }
 
 task_grep() {
@@ -824,14 +841,18 @@ task_update_status() {
 task_update_status_closed() {
     # Close the current task, move it to the archive, and remove it from the indexes
     local title="$1"
-    local archive_path="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_base="$TASK_ARCHIVE_DIR/${TASKPATH#"$TASK_ACTIVE_DIR"/}"
+    local archive_path="$archive_base"
     local archive_status_path="${archive_path%.md}.status"
+    local count=1
     local temp_dir
 
-    if [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; then
-        perror "An archived task '$title' already exists."
-        return 1
-    fi
+    # Number the files if there is an archived task with the same name already
+    while [[ -e "$archive_path" ]] || [[ -e "$archive_status_path" ]]; do
+        count=$((count + 1))
+        archive_path="${archive_base%.md}.$count.md"
+        archive_status_path="${archive_path%.md}.status"
+    done
 
     temp_dir=$(mktemp -d) || return 1
 
@@ -978,6 +999,10 @@ case "${1:-}" in
 esac
 
 check_setup "$1"
+
+# Git sets these when it runs a hook. They would point the commands below at the repository of the hook.
+# shellcheck disable=SC2046
+unset $(git rev-parse --local-env-vars)
 
 case "$1" in
     add)

@@ -87,7 +87,8 @@ cannot be blank, start with `-` or `.`, or contain `/` or a newline.
 Task statuses can be any string, but setting a task's status to
 "closed" will archive it, and it will no longer be visible using
 any command other than `task lsold`. Recommended statuses are "open",
-"in-progress", and "closed".
+"in-progress", and "closed". If there is an archived task with the same title
+already, the files of the new one get a number, such as `a_task.2.md`.
 
 A JSON index of active tasks and their tags is generated locally and gitignored
 to avoid potential merge conflicts. This allows for quick lookups for large
@@ -96,8 +97,8 @@ collections of tasks, and necessitates the use of `jq`. The index is updated by
 that `task init` installs.
 
 Git does not clone hooks, so run `task init` once after cloning a task repository.
-Git also does not run the hook for every command that changes files, so run
-`task sync` after `task git pull`.
+Git also does not run the hook for every command that changes files. `task git`
+takes care of that, but run `task sync` after using plain `git pull`.
 
 ## Commands
 
@@ -135,9 +136,9 @@ Git also does not run the hook for every command that changes files, so run
   using any other commands, and once after cloning a task repository. It also
   repairs a repository made by an older version.
 - `task git <git-args>`: Run a git command within the task repository.
-- `task sync`: Rebuild the JSON index. This is run automatically on checkout, but
-  should be run manually after `task git pull` or changing `.status` files by
-  hand.
+- `task sync`: Rebuild the JSON index. This is run automatically on checkout and by
+  `task git`, but should be run manually after plain `git pull` or changing
+  `.status` files by hand.
 
 ## Bugs
 
