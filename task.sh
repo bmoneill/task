@@ -268,6 +268,12 @@ task_getopts() {
         perror "Unexpected argument: $1"
         exit 1
     fi
+
+    # The status file is read by line number
+    if [[ "$TASK_TAGS$TASK_SUBTASKS$TASK_SUPERTASKS$TASK_TITLE" == *$'\n'* ]]; then
+        perror "Option values cannot contain newlines"
+        exit 1
+    fi
 }
 
 check_setup() {
@@ -842,6 +848,11 @@ case "$1" in
             shift
         fi
         task_getopts "t:s:S:T:ar" "$@"
+
+        if [[ "$status" == *$'\n'* ]]; then
+            perror "The status cannot contain newlines"
+            exit 1
+        fi
 
         if [[ -n "$TASK_TAGS$TASK_SUPERTASKS$TASK_SUBTASKS" ]]; then
             if [[ -z "$TASK_OP" ]]; then
