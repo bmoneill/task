@@ -4,33 +4,35 @@
 # Copyright (c) 2026 Ben O'Neill <ben@oneill.sh>. All rights reserved.
 # Use of this source is governed by the MIT license that can be found in the LICENSE file.
 
+set -u
+
 #####################
 ### CONFIGURATION ###
 #####################
 
 ### Paths ###
 
-if [[ -z "$TASK_DIR" ]]; then
+if [[ -z "${TASK_DIR:-}" ]]; then
     # Repository path
     TASK_DIR="$HOME/.local/share/tasks"
 fi
 
-if [[ -z "$TASK_ACTIVE_DIR" ]]; then
+if [[ -z "${TASK_ACTIVE_DIR:-}" ]]; then
     # Active tasks directory
     TASK_ACTIVE_DIR="$TASK_DIR/active"
 fi
 
-if [[ -z "$TASK_ARCHIVE_DIR" ]]; then
+if [[ -z "${TASK_ARCHIVE_DIR:-}" ]]; then
     # Archived tasks directory
     TASK_ARCHIVE_DIR="$TASK_DIR/archive"
 fi
 
-if [[ -z "$TASK_TASKS_JSON" ]]; then
+if [[ -z "${TASK_TASKS_JSON:-}" ]]; then
     # Tasks JSON database
     TASK_TASKS_JSON="$TASK_DIR/.tasks.json"
 fi
 
-if [[ -z "$TASK_TAGS_JSON" ]]; then
+if [[ -z "${TASK_TAGS_JSON:-}" ]]; then
     # Tags JSON database
     TASK_TAGS_JSON="$TASK_DIR/.tags.json"
 fi
@@ -763,7 +765,7 @@ task_update_subtasks_remove() {
 ##################
 
 # Set default editor if $EDITOR is not set
-if [ -z "$EDITOR" ]; then
+if [ -z "${EDITOR:-}" ]; then
     EDITOR="$DEFAULT_EDITOR"
 fi
 
