@@ -1,3 +1,3 @@
 # paths
 PREFIX = /usr/local
-MANPREFIX = /share/man
+MANPREFIX = $(PREFIX)/share/man
