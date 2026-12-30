@@ -405,11 +405,13 @@ task_find() {
     local supertasks="$2"
     local subtasks="$3"
 
+    # A task matches if it has every given item; an empty filter matches all tasks
     jq -r --arg tags "$tags" --arg supertasks "$supertasks" --arg subtasks "$subtasks" '
+        def items: split(",") | map(gsub("^\\s+|\\s+$"; "")) | map(select(length > 0));
         .[] | select(
-            (if $tags != "" then (.tags | index($tags)) else true end) and
-            (if $supertasks != "" then (.supertasks | index($supertasks)) else true end) and
-            (if $subtasks != "" then (.subtasks | index($subtasks)) else true end)
+            (($tags | items) - .tags == []) and
+            (($supertasks | items) - .supertasks == []) and
+            (($subtasks | items) - .subtasks == [])
         ) | .title' "$TASK_TASKS_JSON"
 }
 
