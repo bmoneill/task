@@ -114,15 +114,15 @@ add_to_db() {
 }
 
 commit() {
-    # Commit changes to the git repository with a message
+    # Commit changes to the git repository with a message, if there are any
     local message="$1"
 
     if [[ -z "$message" ]]; then
-        perror "Error: commit requires a message"
+        perror "commit requires a message"
         return 1
     fi
 
-    (cd "$TASK_DIR" && git add . && git commit -m "$message")
+    (cd "$TASK_DIR" && git add . && { git diff --cached --quiet || git commit -m "$message"; })
 }
 
 csv_add() {
@@ -339,42 +339,53 @@ write_index() {
 ################
 
 task_init() {
-    git init "$TASK_DIR"
-
-    # Make sure the necessary directories and files exist
-    if [[ ! -d "$TASK_ACTIVE_DIR/a-m" ]]; then
-        mkdir -p "$TASK_ACTIVE_DIR/a-m"
-    fi
-    if [[ ! -d "$TASK_ACTIVE_DIR/n-z" ]]; then
-        mkdir -p "$TASK_ACTIVE_DIR/n-z"
-    fi
-    if [[ ! -d "$TASK_ARCHIVE_DIR/" ]]; then
-        mkdir -p "$TASK_ARCHIVE_DIR"
-    fi
-
-    if [[ ! -f "$TASK_TASKS_JSON" ]]; then
-        echo "[]" > "$TASK_TASKS_JSON"
-    fi
-    if [[ ! -f "$TASK_TAGS_JSON" ]]; then
-        echo "[]" > "$TASK_TAGS_JSON"
-    fi
-
-    if [[ ! -f "$TASK_DIR/.gitignore" ]]; then
-        echo "$(basename $TASK_TASKS_JSON)\n$(basename $TASK_TAGS_JSON)" > "$TASK_DIR/.gitignore"
-    fi
+    local gitignore="$TASK_DIR/.gitignore"
+    local hook="$TASK_DIR/.git/hooks/post-checkout"
+    local message="Task repository already initialized at $TASK_DIR"
+    local script
+    local file
 
     if [[ ! -d "$TASK_DIR/.git" ]]; then
-        (cd "$TASK_DIR" && git init)
-        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-        commit "Initialize repository"
-        echo "Initialized task repository at $TASK_DIR"
-    else
-        echo "#!/bin/bash\n\ntask sync" > "$TASK_DIR/.git/hooks/post-checkout"
-        chmod +x "$TASK_DIR/.git/hooks/post-checkout"
-        echo "Task repository already initialized at $TASK_DIR"
+        git init "$TASK_DIR" || return 1
+        message="Initialized task repository at $TASK_DIR"
     fi
 
+    # Make sure the necessary directories exist
+    mkdir -p "$TASK_ACTIVE_DIR/a-m" "$TASK_ACTIVE_DIR/n-z" "$TASK_ARCHIVE_DIR" "$TASK_DIR/.git/hooks" || return 1
+
+    # Clean up after older versions, which wrote a literal \n here and left a temporary file behind
+    if [[ "$(cat "$gitignore" 2>/dev/null)" == '.tasks.json\n.tags.json' ]]; then
+        rm "$gitignore"
+    fi
+    rm -f "$TASK_DIR/tasks.tmp.json"
+
+    # Keep the JSON indexes out of git, unless they are outside of the repository anyway
+    touch "$gitignore"
+    for file in "$TASK_TASKS_JSON" "$TASK_TAGS_JSON"; do
+        if [[ "$file" != "$TASK_DIR"/* ]]; then
+            continue
+        fi
+        if ! grep -qxF "$(basename "$file")" "$gitignore"; then
+            # The last line may lack a newline
+            if [[ -n "$(tail -c 1 "$gitignore")" ]]; then
+                echo >> "$gitignore"
+            fi
+            basename "$file" >> "$gitignore"
+        fi
+        git -C "$TASK_DIR" rm -q -f --cached --ignore-unmatch "${file#"$TASK_DIR"/}" || return 1
+    done
+
+    # Install the hook, but leave one that the user wrote alone. git runs it at the top of the
+    # repository, where neither TASK_DIR nor a PATH with task in it can be relied on.
+    if [[ ! -f "$hook" ]] || grep -q -e '\\n\\ntask sync' -e '^# Written by task init' "$hook"; then
+        script="$(cd "$(dirname "$0")" && pwd)/$(basename "$0")"
+        printf '#!/usr/bin/env bash\n# Written by task init, which will overwrite any changes\nTASK_DIR="$PWD" %q sync\n' "$script" > "$hook"
+        chmod +x "$hook"
+    fi
+
+    task_sync > /dev/null || return 1
+    commit "Initialize repository" || return 1
+    echo "$message"
 }
 
 task_add() {
