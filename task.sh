@@ -192,6 +192,8 @@ date_iso8601() {
 get_paths() {
     # Set the formatted title and file paths for a given task title, exit if the title is not valid
     local title="$1"
+    local dir="n-z"
+    local other_dir="a-m"
 
     if [[ -z "${title//[[:space:]]/}" ]]; then
         perror "Task title cannot be empty."
@@ -203,14 +205,23 @@ get_paths() {
         exit 1
     fi
 
-    TITLE_FORMATTED="${title// /_}"
-    if [[ $title == [a-m]* ]]; then
-        TASKPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.md"
-        TASKSTATUSPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.status"
-    else
-        TASKPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.md"
-        TASKSTATUSPATH="$TASK_ACTIVE_DIR/n-z/$TITLE_FORMATTED.status"
+    # The letters are listed because what a range like [a-m] matches depends on the locale
+    if [[ "$title" == [abcdefghijklmABCDEFGHIJKLM]* ]]; then
+        dir="a-m"
+        other_dir="n-z"
     fi
+
+    TITLE_FORMATTED="${title// /_}"
+
+    # Older versions filed some titles in the other directory, so use the file there if it exists.
+    # Compare names too, as -f finds 'Alpha' for 'alpha' if the filesystem ignores case.
+    local other_path="$TASK_ACTIVE_DIR/$other_dir/$TITLE_FORMATTED.md"
+    if [[ -f "$other_path" ]] && printf '%s\n' "$TASK_ACTIVE_DIR/$other_dir"/*.md | grep -Fqx -- "$other_path"; then
+        dir="$other_dir"
+    fi
+
+    TASKPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.md"
+    TASKSTATUSPATH="$TASK_ACTIVE_DIR/$dir/$TITLE_FORMATTED.status"
 }
 
 perror() {
