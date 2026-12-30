@@ -361,30 +361,36 @@ task_add() {
     local tags="$2"
     local supertasks="$3"
     local subtasks="$4"
-    local time="$(date_iso8601)"
+    local time
+    time="$(date_iso8601)"
 
     get_paths "$title"
 
-    if [[ -f "$TASKPATH" ]]; then
+    if [[ -e "$TASKPATH" ]] || [[ -e "$TASKSTATUSPATH" ]]; then
         perror "Task '$title' already exists. Use 'task edit \"$title\"' to modify it."
         exit 1
     fi
 
     mkdir -p "$(dirname "$TASKPATH")"
 
-    echo "# $title" > "$TASKPATH"
-    echo "Title: $title
+    if ! {
+        echo "# $title" > "$TASKPATH" &&
+        echo "Title: $title
 Status: $DEFAULT_STATUS
 Created At: $time
 Updated At: $time
 Tags: $tags
 Supertasks: $supertasks
-Subtasks: $subtasks" > "$TASKSTATUSPATH"
+Subtasks: $subtasks" > "$TASKSTATUSPATH" &&
+        add_to_db "$title" "$DEFAULT_STATUS" "$time" "$time" "$tags" "$supertasks" "$subtasks"
+    }; then
+        rm -f "$TASKPATH" "$TASKSTATUSPATH"
+        perror "Could not add task '$title'."
+        exit 1
+    fi
 
-
-    add_to_db "$title" "open" "$time" "$time" "$tags" "$supertasks" "$subtasks"
-
-    $EDITOR $TASKPATH
+    # shellcheck disable=SC2086 # $EDITOR may contain arguments
+    $EDITOR "$TASKPATH"
     commit "Add task '$title'"
 }
 
@@ -402,11 +408,12 @@ task_edit() {
     local title="$1"
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
+        perror "Task '$title' does not exist. Use 'task add \"$title\"' to create it."
         exit 1
     fi
 
-    $EDITOR $TASKPATH
+    # shellcheck disable=SC2086 # $EDITOR may contain arguments
+    $EDITOR "$TASKPATH"
     touch_status "$title"
     commit "Edit task '$title'"
 }
@@ -466,7 +473,7 @@ task_show() {
     local title="$1"
     get_paths "$title"
     if [[ ! -f "$TASKPATH" ]]; then
-        echo "Task '$title' does not exist."
+        perror "Task '$title' does not exist."
         exit 1
     fi
 
