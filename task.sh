@@ -424,7 +424,26 @@ task_ls() {
 }
 
 task_lsold() {
-    cd "$TASK_ARCHIVE_DIR" && find . -type f -name "*.md" | sed 's/.md//;s/_/ /g'
+    local file title
+
+    # git does not keep empty directories, so a clone may have no archive
+    if [[ ! -d "$TASK_ARCHIVE_DIR" ]]; then
+        return 0
+    fi
+
+    find "$TASK_ARCHIVE_DIR" -type f -name "*.md" | while IFS= read -r file; do
+        title=""
+        if [[ -f "${file%.md}.status" ]]; then
+            title="$(sed -n '1s/^Title: //p' "${file%.md}.status")"
+        fi
+
+        # Fall back to the file name if there is no title to read
+        if [[ -z "$title" ]]; then
+            title="$(basename "$file" .md)"
+            title="${title//_/ }"
+        fi
+        printf '%s\n' "$title"
+    done
 }
 
 task_lstag() {
