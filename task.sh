@@ -190,14 +190,19 @@ date_iso8601() {
 }
 
 get_paths() {
-    title="$1"
+    # Set the formatted title and file paths for a given task title, exit if the title is not valid
+    local title="$1"
 
-    if [[ -z "$title" ]]; then
-        perror "Error: get_paths requires a title argument"
+    if [[ -z "${title//[[:space:]]/}" ]]; then
+        perror "Task title cannot be empty."
         exit 1
     fi
 
-    # get paths and formatted title for a given task title
+    if [[ "$title" == -* ]] || [[ "$title" == */* ]] || [[ "$title" == *$'\n'* ]]; then
+        perror "Invalid task title '$title': it cannot start with '-' or contain '/' or a newline."
+        exit 1
+    fi
+
     TITLE_FORMATTED="${title// /_}"
     if [[ $title == [a-m]* ]]; then
         TASKPATH="$TASK_ACTIVE_DIR/a-m/$TITLE_FORMATTED.md"
