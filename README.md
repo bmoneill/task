@@ -8,6 +8,7 @@ It is inspired by [pass](https://www.passwordstore.org/).
 
 ## Table of Contents
 
+- [Comparison](#comparison)
 - [Installation](#installation)
   - [Dependencies](#dependencies)
 - [Structure](#structure)
@@ -20,6 +21,20 @@ It is inspired by [pass](https://www.passwordstore.org/).
   - [Miscellaneous](#miscellaneous)
 - [Bugs](#bugs)
 - [License](#license)
+
+## Comparison
+
+|                    | task                         | [Taskwarrior](https://taskwarrior.org/) | [todo.txt](https://github.com/todotxt/todo.txt) |
+| ------------------ | ---------------------------- | --------------------------------------- | ----------------------------------------------- |
+| Storage            | Two text files per task      | SQLite database                         | One line per task in a text file                |
+| History            | A git commit per change      | Undo log                                | None built in                                   |
+| Sync               | Git remotes                  | Built-in sync                           | Any file sync tool                              |
+| Long descriptions  | Markdown file                | Annotations                             | No                                              |
+| Grouping           | Tags                         | Projects and tags                       | Projects and contexts                           |
+| Task relationships | Supertasks and subtasks      | Dependencies                            | No                                              |
+| Priorities         | No                           | Yes                                     | Yes                                             |
+| Due dates          | No                           | Yes                                     | By `due:` convention                            |
+| Recurring tasks    | No                           | Yes                                     | No                                              |
 
 ## Installation
 
